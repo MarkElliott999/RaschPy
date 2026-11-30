@@ -234,3 +234,17 @@ def test_no_script_without_a_log(tmp_path):
     del m._call_log
     with pytest.raises(ValueError, match="no call log"):
         m.save(tmp_path / "d", script=True)
+
+
+def test_mfrm_drop_keeps_the_log_and_replays(tmp_path):
+    sim = S.MFRM_Sim(4, 120, 3, 2, model="global", seed=6)
+    m = rp.MFRM(sim, max_score=2, validate=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        m.drop_raters(["Rater_2"])
+        m.calibrate()
+    assert [r["method"] for r in m._call_log["calls"]] == ["__init__", "drop_facet_elements", "calibrate"]
+    text, ns = _run_script(m.save(tmp_path / "drop", script=True))
+    assert "mfrm.drop_facet_elements(which=['Rater_2'])" in text
+    assert list(ns["mfrm"].facet_names) == list(m.facet_names)
+    pd.testing.assert_series_equal(ns["mfrm"].facet_effects_global, m.facet_effects_global)

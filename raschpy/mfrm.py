@@ -1081,10 +1081,13 @@ class MFRM(Rasch):
         kwargs = dict(self._init_kwargs, max_score=self.max_score)
         generating = getattr(self, "generating", None)
         previously_dropped = list(self.dropped_facet_elements)
+        call_log = self.__dict__.get("_call_log")  # the replay log (raschpy/_replay.py) continues across the rebuild
         self.__dict__.clear()
         self.__init__(source, drop_facet_elements=which, **kwargs)
         if generating is not None:
             self.generating = generating
+        if call_log is not None:
+            self._call_log = call_log
         self.dropped_facet_elements = previously_dropped + self.dropped_facet_elements
         setattr(self, f"dropped_{self.facets}", self.dropped_facet_elements)
 
