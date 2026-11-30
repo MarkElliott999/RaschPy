@@ -41,6 +41,7 @@ from raschpy.slm import SLM
 from raschpy.pcm import PCM
 from raschpy.rsm import RSM
 from raschpy.mfrm import MFRM
+from raschpy._io import load
 
 from raschpy.loaders import (
     loadup_exogenous,
@@ -72,6 +73,8 @@ __version__ = "2.0.0"
 __author__ = "Mark Elliott"
 
 __all__ = [
+    # Saving and loading (.rpyz)
+    "load",
     # Models
     "SLM",
     "PCM",
@@ -100,3 +103,12 @@ __all__ = [
     "MFRM_Sim_Bistretch",
     "MFRM_Sim_Mixed",
 ]
+
+# the call log behind save(script=True): wrap each public class's constructor and methods (raschpy/_replay.py)
+from raschpy import _replay as _replay_module  # noqa: E402
+
+for _cls in (SLM, PCM, RSM, MFRM, SLM_Sim, PCM_Sim, RSM_Sim, MFRM_Sim, MFRM_Sim_Global, MFRM_Sim_Items,
+             MFRM_Sim_Thresholds, MFRM_Sim_Bivector, MFRM_Sim_Matrix, MFRM_Sim_Centrality, MFRM_Sim_PseudoHalo,
+             MFRM_Sim_Bistretch, MFRM_Sim_Mixed):
+    _replay_module.install(_cls)
+del _cls

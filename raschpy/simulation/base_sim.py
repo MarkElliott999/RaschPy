@@ -23,6 +23,23 @@ class Rasch_Sim:
 
     _MISSING_METHODS = ("bernoulli", "exact")
 
+    def save(self, path, script=False, full=False):
+        """
+        Save the object, with every result computed so far, to a .rpyz file at path (".rpyz" is added if
+        missing), to be read back with raschpy.load(path). Unlike pickle, loading a .rpyz file runs no code
+        from it, and the file records the RaschPy version that wrote it and the calls made on the object.
+
+        script=True also writes a Python script beside the file (x.rpyz -> x.py, with x_inputs.rpyz holding
+        the data and any other tables or arrays passed) that rebuilds the object by replaying those calls,
+        seeds included (a seed drawn when seed=None was passed is written out). By default the script is tidy:
+        the successful calls, leaving out plots and file exports that stored nothing; full=True writes every
+        call in order, with its time and failed calls as comments, as an audit trail. Changes made to
+        attributes by hand are not calls, so the script cannot reproduce them. Returns the path written.
+        """
+        from raschpy import _io
+
+        return _io.save(self, path, script=script, full=full)
+
     def __init__(self):
         """Initialise the abstract base simulation object. Not intended for direct use."""
         pass

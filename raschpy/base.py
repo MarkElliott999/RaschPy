@@ -1,4 +1,5 @@
 import colorsys
+import functools
 import re
 import copy
 import warnings
@@ -485,6 +486,23 @@ class Rasch:
         "blueprint",
         "chalkboard",
     }
+
+    def save(self, path, script=False, full=False):
+        """
+        Save the object, with every result computed so far, to a .rpyz file at path (".rpyz" is added if
+        missing), to be read back with raschpy.load(path). Unlike pickle, loading a .rpyz file runs no code
+        from it, and the file records the RaschPy version that wrote it and the calls made on the object.
+
+        script=True also writes a Python script beside the file (x.rpyz -> x.py, with x_inputs.rpyz holding
+        the data and any other tables or arrays passed) that rebuilds the object by replaying those calls,
+        seeds included (a seed drawn when seed=None was passed is written out). By default the script is tidy:
+        the successful calls, leaving out plots and file exports that stored nothing; full=True writes every
+        call in order, with its time and failed calls as comments, as an audit trail. Changes made to
+        attributes by hand are not calls, so the script cannot reproduce them. Returns the path written.
+        """
+        from raschpy import _io
+
+        return _io.save(self, path, script=script, full=full)
 
     def _apply_plot_style(self, plot_style):
         """
@@ -3007,13 +3025,13 @@ class Rasch:
             Bm = np.hstack([A0, E])
             cov = Bm @ _selection._pinv_sym(H) @ Bm.T
             q0 = A0.shape[1]
-            exact = _selection.CmlCloseFitNull(X, K, b0c, b1c, lambda d, v=var: self._departure_size(d, v),
+            exact = _selection.CmlCloseFitNull(X, K, b0c, b1c, functools.partial(self._departure_size, var=var),
                                                rsm_info=H[:q0, :q0], **({} if uniform and units is None else
                                                                         dict(Ks=Ks, A0=A0, df=E.shape[1])))
         elif route == "composite":
             (lam, b_obs), var, cov = r["parts"], r["var_pcm"], r.get("cov_pcm")
             if len(lam):
-                exact = _selection.CompositeCloseFitNull(X, K, b0c, b1c, lambda d, v=var: self._departure_size(d, v),
+                exact = _selection.CompositeCloseFitNull(X, K, b0c, b1c, functools.partial(self._departure_size, var=var),
                                                          lam, b_obs, cpat=estimation == "cpat-rcl",
                                                          **({} if uniform and units is None else dict(Ks=Ks, A0=A0)))
         else:
@@ -3728,7 +3746,7 @@ class Rasch:
             )
 
     # set by a caller for the fit it is about to run (global_fit()'s subsets, bootstrap resamples)
-    _KEEP_ON_REFIT = frozenset({"_pre_fit_attrs", "_cml_fixed_hessian", "_cml_unused_fit"})
+    _KEEP_ON_REFIT = frozenset({"_pre_fit_attrs", "_cml_fixed_hessian", "_cml_unused_fit", "_call_log"})
 
     def _clear_fit_results(self):
         """

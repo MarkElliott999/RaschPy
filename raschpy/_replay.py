@@ -1,0 +1,324 @@
+"""
+The call log behind save(script=True): every call a user makes on a RaschPy object (constructor and public
+methods) is recorded with its arguments, so that a script replaying the calls rebuilds the object.
+
+Only calls made from outside RaschPy are recorded: a method that another RaschPy method calls (an implicit
+calibrate(), a refit of a sub-model) is part of the outer call. When a method takes a seed and the user passes
+seed=None, a seed is drawn, used and recorded, so the replay draws the same random numbers. Arguments that are
+tables or arrays are copied when recorded, so later changes to the user's own objects do not alter the log.
+Changes made to attributes by hand are not calls and cannot be recorded.
+
+Each object's log is self._call_log = {"owner": self, "calls": [record, ...]}; a copy of the object made inside
+RaschPy (copy.copy) shares the dict but is not its owner, so its calls are not recorded. A record is a dict:
+time (ns, increasing), method ('__init__' for the constructor), args (the arguments as passed, by name), seed (the
+seed drawn for seed=None, else None), ok (False if the call raised; error then holds its message) and added (the
+attributes the call created).
+"""
+
+import copy
+import datetime
+import functools
+import hashlib
+import inspect
+import math
+import pathlib
+import threading
+import time
+
+import numpy as np
+import pandas as pd
+
+_state = threading.local()
+_last_time = [0]
+
+# calls that only draw or write files; a tidy script leaves them out unless they also stored results
+OUTPUT_PREFIXES = ("icc", "iic", "tcc", "crcs", "threshold_ccs", "wright_map", "std_residuals_hist",
+                   "std_residuals_plot", "plot_", "save_stats", "save_residuals")
+_NOT_LOGGED = {"save"}
+
+
+def _now():
+    t = max(time.time_ns(), _last_time[0] + 1)
+    _last_time[0] = t
+    return t
+
+
+def _depth():
+    return getattr(_state, "depth", 0)
+
+
+def _copy_arg(v):
+    if isinstance(v, (pd.DataFrame, pd.Series, pd.Index, np.ndarray)):
+        return v.copy()
+    if isinstance(v, (list, tuple, dict, set)) and not _is_raschpy(v):
+        try:
+            return copy.deepcopy(v)
+        except Exception:
+            return v
+    return v
+
+
+def _is_raschpy(v):
+    return type(v).__module__.split(".")[0] == "raschpy"
+
+
+def _logged(f, name):
+    sig = inspect.signature(f)
+    takes_seed = "seed" in sig.parameters
+
+    @functools.wraps(f)
+    def method(self, *args, **kwargs):
+        if _depth() or name in _NOT_LOGGED:
+            return f(self, *args, **kwargs)
+        log = self.__dict__.get("_call_log")
+        if name != "__init__" and (log is None or log.get("owner") is not self):
+            return f(self, *args, **kwargs)
+        bound = sig.bind(self, *args, **kwargs)
+        passed = dict(bound.arguments)
+        passed.pop(next(iter(sig.parameters)))  # self
+        seed = None
+        if takes_seed and passed.get("seed", sig.parameters["seed"].default) is None:
+            seed = int(np.random.SeedSequence().generate_state(1, np.uint32)[0] >> 1)
+            bound.arguments["seed"] = seed
+            passed["seed"] = seed
+            order = list(sig.parameters)
+            passed = dict(sorted(passed.items(), key=lambda kv: order.index(kv[0])))
+        # *args / **kwargs parameters keep their own names (a tuple and a dict)
+        record = dict(time=_now(), method=name, args={k: _copy_arg(v) for k, v in passed.items()}, seed=seed,
+                      ok=True, error=None, added=[])
+        before = set(vars(self))
+        _state.depth = 1
+        try:
+            out = f(*bound.args, **bound.kwargs)
+        except BaseException as e:
+            record.update(ok=False, error=f"{type(e).__name__}: {e}"[:500])
+            raise
+        finally:
+            _state.depth = 0
+            if name == "__init__":
+                if record["ok"]:
+                    self._call_log = {"owner": self, "calls": []}
+                    log = self._call_log
+            if log is not None and log.get("owner") is self:
+                record["added"] = sorted(set(vars(self)) - before - {"_call_log"})
+                log["calls"].append(record)
+        return out
+
+    method._rp_logged = True
+    return method
+
+
+def install(cls):
+    """Wrap cls's constructor and public methods (its own and inherited) with the call logger."""
+    for name in ["__init__"] + [n for n in dir(cls) if not n.startswith("_")]:
+        raw = inspect.getattr_static(cls, name, None)
+        if not inspect.isfunction(raw) or getattr(raw, "_rp_logged", False):
+            continue
+        setattr(cls, name, _logged(raw, name))
+
+
+# ---------------------------------------------------------------------------------------------- the script
+def _literal(v):
+    """Python source for v if it is a plain literal (recursively), else None."""
+    if v is None or isinstance(v, (bool, str)) or type(v) is int:
+        return repr(v)
+    if type(v) is float:
+        return repr(v) if math.isfinite(v) else f'float("{v}")'
+    if isinstance(v, np.generic) and v.dtype.kind in "biuf":
+        return _literal(v.item())
+    if type(v) in (list, tuple):
+        parts = [_literal(x) for x in v]
+        if any(p is None for p in parts):
+            return None
+        body = ", ".join(parts)
+        return f"[{body}]" if type(v) is list else (f"({body},)" if len(parts) == 1 else f"({body})")
+    if type(v) is dict:
+        keys = [_literal(k) for k in v]
+        vals = [_literal(x) for x in v.values()]
+        if any(p is None for p in keys + vals):
+            return None
+        return "{" + ", ".join(f"{k}: {x}" for k, x in zip(keys, vals)) + "}"
+    if type(v) is range:
+        return repr(v)
+    if type(v) is slice:
+        return f"slice({_literal(v.start)}, {_literal(v.stop)}, {_literal(v.step)})"
+    return None
+
+
+def _owns_log(v):
+    log = v.__dict__.get("_call_log") if hasattr(v, "__dict__") else None
+    return log is not None and log.get("owner") is v
+
+
+def _public_name(cls):
+    import raschpy
+    from raschpy import simulation
+
+    if getattr(raschpy, cls.__name__, None) is cls:
+        return f"rp.{cls.__name__}"
+    if getattr(simulation, cls.__name__, None) is cls:
+        return f"rp.simulation.{cls.__name__}"
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def _is_output(name):
+    return name.startswith(OUTPUT_PREFIXES)
+
+
+def build(obj, path, full=False):
+    """Write the replay script for obj beside path (x.rpyz -> x.py, and x_inputs.rpyz for its tables and
+    arrays). full=False (tidy): the successful calls that rebuild the object, leaving out calls that only plot or
+    write files and stored nothing; full=True: every call in order, failed ones as comments (an audit trail).
+    Returns the script's path."""
+    import raschpy
+    from raschpy import _io
+
+    if not _owns_log(obj):
+        raise ValueError("save(script=True): this object has no call log (it was not made by a call to a RaschPy "
+                         "class, e.g. it was made inside RaschPy or loaded from a file saved before v2.1.0).")
+    path = pathlib.Path(path)
+    stem = path.with_suffix("")
+    script, inputs_file = stem.with_suffix(".py"), pathlib.Path(f"{stem}_inputs.rpyz")
+
+    names, objects, inputs, lines = {}, [], {}, []
+
+    def var(o):
+        if id(o) not in names:
+            base = type(o).__name__.lower()
+            n = base if base not in names.values() else f"{base}_{sum(v.startswith(base) for v in names.values()) + 1}"
+            names[id(o)] = n
+            objects.append(o)
+        return names[id(o)]
+
+    def src(v, label):
+        lit = _literal(v)
+        if lit is not None:
+            return lit
+        if _is_raschpy(v) and _owns_log(v):
+            return var(v)
+        key = label
+        k = 2
+        while key in inputs:
+            key, k = f"{label}_{k}", k + 1
+        inputs[key] = v
+        return f'inputs["{key}"]'
+
+    # the calls of the object and of any RaschPy objects its calls were given (e.g. a simulation), in time order
+    var(obj)
+    calls, seen = [], set()
+    i = 0
+    while i < len(objects):
+        o = objects[i]
+        for rec in o._call_log["calls"]:
+            calls.append((rec["time"], o, rec))
+            for v in rec["args"].values():
+                if _is_raschpy(v) and _owns_log(v):
+                    var(v)
+        i += 1
+    calls.sort(key=lambda t: t[0])
+    if not full:
+        # another object's calls matter only up to the last call that uses it
+        last_use = {}
+        for t, o, rec in calls:
+            for v in rec["args"].values():
+                if _is_raschpy(v) and _owns_log(v):
+                    last_use[id(v)] = t
+        calls = [(t, o, rec) for t, o, rec in calls
+                 if rec["ok"] and (o is obj or t < last_use.get(id(o), 0))
+                 and not (_is_output(rec["method"]) and not rec["added"])]
+
+    for t, o, rec in calls:
+        args = []
+        for k, v in rec["args"].items():
+            label = f"{names[id(o)]}_{rec['method'].strip('_')}_{k}"
+            if k in _var_kinds(o, rec["method"]):
+                kind = _var_kinds(o, rec["method"])[k]
+                if kind == "*":
+                    args += [src(x, f"{label}{j}") for j, x in enumerate(v)]
+                    continue
+                args += [f"{kk}={src(x, f'{label}_{kk}')}" for kk, x in v.items()]
+                continue
+            args.append(f"{k}={src(v, label)}")
+        call = (f"{names[id(o)]} = {_public_name(type(o))}({', '.join(args)})" if rec["method"] == "__init__"
+                else f"{names[id(o)]}.{rec['method']}({', '.join(args)})")
+        when = datetime.datetime.fromtimestamp(t / 1e9).isoformat(timespec="seconds")
+        note = f"  # seed drawn for seed=None" if rec["seed"] is not None else ""
+        if not rec["ok"]:
+            lines.append(f"# {when} failed ({rec['error']}):")
+            lines.append("# " + call)
+        else:
+            if full:
+                lines.append(f"# {when}")
+            lines.append(call + note)
+
+    digest = None
+    if inputs:
+        _io.save_value(inputs, inputs_file)
+        digest = hashlib.sha256(inputs_file.read_bytes()).hexdigest()
+    versions = (f"RaschPy {raschpy.__version__}, numpy {np.__version__}, pandas {pd.__version__}"
+                + _scipy_version())
+    head = [
+        '"""',
+        f"Replays the RaschPy calls that built {path.name} ({'every call, in order' if full else 'tidy'}).",
+        f"Written {datetime.datetime.now().isoformat(timespec='seconds')} by {versions}.",
+        "It reproduces calls made through RaschPy's classes and methods only: attributes changed by hand are not",
+        "recorded. Seeds drawn for seed=None are written out, so the replay draws the same random numbers.",
+    ]
+    if inputs:
+        head += [f"Tables, arrays and other inputs are read from {inputs_file.name} (sha256 {digest}).", ]
+    head += ['"""', "import hashlib", "import pathlib", "import warnings", "", "import raschpy as rp", ""]
+    head += [f'if rp.__version__ != "{raschpy.__version__}":',
+             f'    warnings.warn(f"written by RaschPy {raschpy.__version__}; running {{rp.__version__}}, so results '
+             f'may differ")']
+    if inputs:
+        head += [f'_inputs = pathlib.Path(__file__).with_name("{inputs_file.name}")',
+                 f'if hashlib.sha256(_inputs.read_bytes()).hexdigest() != "{digest}":',
+                 f'    warnings.warn("{inputs_file.name} has changed since this script was written")',
+                 "inputs = rp.load(_inputs)"]
+    head.append("")
+    script.write_text("\n".join(head + lines) + "\n")
+    return str(script)
+
+
+@functools.lru_cache(maxsize=None)
+def _signature(cls, method):
+    f = inspect.unwrap(getattr(cls, method))
+    return inspect.signature(f)
+
+
+def _var_kinds(o, method):
+    """{name: '*' or '**'} for the method's *args / **kwargs parameters."""
+    sig = _signature(type(o), method)
+    return {n: ("*" if p.kind is p.VAR_POSITIONAL else "**") for n, p in sig.parameters.items()
+            if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)}
+
+
+def _scipy_version():
+    try:
+        import scipy
+
+        return f", scipy {scipy.__version__}"
+    except ImportError:  # pragma: no cover
+        return ""
+
+
+def summary(obj):
+    """A JSON-ready summary of obj's call log for the .rpyz manifest (searchable without loading the object):
+    time, class, method, arguments (literals as Python source, others by type and shape), seed, ok, error."""
+    if not _owns_log(obj):
+        return None
+    out = []
+    for rec in obj._call_log["calls"]:
+        args = {}
+        for k, v in rec["args"].items():
+            lit = _literal(v)
+            args[k] = lit if lit is not None else _describe(v)
+        out.append(dict(time=datetime.datetime.fromtimestamp(rec["time"] / 1e9).isoformat(timespec="seconds"),
+                        cls=type(obj).__name__, method=rec["method"], args=args, seed=rec["seed"], ok=rec["ok"],
+                        error=rec["error"]))
+    return out
+
+
+def _describe(v):
+    shape = getattr(v, "shape", None)
+    return f"<{type(v).__name__}{' ' + 'x'.join(map(str, shape)) if shape is not None else ''}>"
