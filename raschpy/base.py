@@ -1540,6 +1540,250 @@ class Rasch:
             if getattr(self, "no_exogenous_persons", None) is not None:
                 self.no_exogenous_persons = self.no_exogenous_persons.map(rename_map)
 
+    # ------------------------------------------------------------------
+    # Data editing: dropping items and persons, resolving DIF by splitting items, restoring the data
+    # ------------------------------------------------------------------
+    # kept through an in-place rebuild (the constructor resets everything else)
+    _EDIT_KEEP = ("original_data", "_keep_original_data", "_all_max_scores", "_call_log", "derived", "parent",
+                  "derived_name", "derivation", "generating", "_init_drop")
+
+    def _store_original(self, passed, keep_original_data):
+        """Constructor step: keep the responses as passed (a simulation's responses) as original_data, unless
+        keep_original_data=False."""
+        self._keep_original_data = bool(keep_original_data)
+        data = passed if isinstance(passed, pd.DataFrame) else getattr(passed, "responses", None)
+        self.original_data = data.copy() if (keep_original_data and data is not None) else None
+
+    @staticmethod
+    def _person_level(index):
+        return index.get_level_values(1) if isinstance(index, pd.MultiIndex) else index
+
+    def _edit_source(self):
+        """The object's current data for a rebuild: its responses and any persons set aside as extreme, in the
+        order of original_data where the names still match."""
+        src = pd.concat([self.responses, self.extreme_persons])
+        src = src[~src.index.duplicated()]
+        orig = self.__dict__.get("original_data")
+        if orig is not None:
+            order = orig.index[orig.index.isin(src.index)]
+            if len(order) == len(src):
+                src = src.loc[order]
+        return src
+
+    def _rebuild_kwargs(self, columns, source_of):
+        """Constructor arguments for a rebuild on these columns (source_of: new column -> original item);
+        PCM, RSM and MFRM add their maximum scores."""
+        return dict(self._init_kwargs)
+
+    def _rebuild(self, data, kwargs, new_object, name, derivation, carry):
+        """Rebuild the object (in place) or a child (new_object=True, stored in self.derived and returned) from
+        data with the constructor settings kwargs; carry(target) sets the editing records afterwards."""
+        cls = type(self)
+        if new_object and "_pre_fit_attrs" not in vars(self):
+            # not yet calibrated: nothing to keep, so the edit is made in place (successive edits to a new object
+            # accumulate in it until it is calibrated)
+            new_object = False
+        keep = {k: self.__dict__[k] for k in self._EDIT_KEEP if k in self.__dict__}
+        if not new_object and "derivation" in keep:
+            keep["derivation"] = list(keep["derivation"]) + [dict(derivation)]
+        if new_object:
+            for k in ("_call_log", "derived", "parent", "derived_name", "derivation"):
+                keep.pop(k, None)
+            target = cls.__new__(cls)
+        else:
+            if "_pre_fit_attrs" in vars(self):
+                warnings.warn(
+                    f"{derivation['method']}() rebuilt the object in place, so its calibration and every result "
+                    "computed from it were cleared. To keep them, pass new_object=True: the edited data then go to a "
+                    "new object, stored in self.derived and returned.",
+                    UserWarning,
+                    stacklevel=4,
+                )
+            target = self
+            self.__dict__.clear()
+        with warnings.catch_warnings():
+            # persons dropped from the data stay in the exogenous table: not news
+            warnings.filterwarnings("ignore", message=r".*person\(s\) in the exogenous data are not present")
+            target.__init__(data, keep_original_data=False, **kwargs)
+        target.__dict__.update(keep)
+        carry(target)
+        if new_object:
+            derived = self.__dict__.setdefault("derived", {})
+            if name is None:
+                n = 1 + sum(1 for k in derived if str(k).startswith(derivation["method"] + "_"))
+                name = f"{derivation['method']}_{n}"
+            elif name in derived:
+                raise ValueError(f"self.derived already has an object named {name!r}; choose another name.")
+            target.parent = self
+            target.derived_name = name
+            target.derivation = [dict(derivation)]
+            target.derived = {}
+            derived[name] = target
+        return target
+
+    @staticmethod
+    def _as_list(x):
+        if isinstance(x, (str, int, np.integer, tuple)) or not hasattr(x, "__iter__"):
+            return [x]
+        return list(x)
+
+    def _carry_edits(self, dropped_items=(), dropped_persons=(), resolved=None):
+        prev_items = list(getattr(self, "dropped_items", []))
+        prev_persons = list(getattr(self, "dropped_persons", []))
+        prev_resolved = dict(getattr(self, "resolved_items", {}))
+
+        def carry(target):
+            target.dropped_items = prev_items + list(dropped_items)
+            target.dropped_persons = prev_persons + list(dropped_persons)
+            target.resolved_items = dict(prev_resolved, **(resolved or {}))
+
+        return carry
+
+    def drop_items(self, items, new_object=False, name=None):
+        """
+        Remove items from the data. The object is rebuilt from its current data with the same constructor
+        settings, so calibrations and other results are cleared (one UserWarning if there were any).
+
+        new_object=False (default): the object itself is rebuilt, as for cleaning the data before analysis.
+        new_object=True, on a calibrated object: the edited data go to a new object of the same class, stored in
+        self.derived under name (default 'drop_items_1', 'drop_items_2', ...) with .parent, .derived_name and
+        .derivation (the list of edits made to it), and returned; this object and its results are unchanged. On
+        an object not yet calibrated there is nothing to keep, so new_object=True edits it in place: further
+        edits to a new object accumulate in it until it is calibrated. The removed items are listed in
+        dropped_items.
+
+        Returns the object edited (self, or the new object).
+        """
+        items = self._as_list(items)
+        src = self._edit_source()
+        unknown = [i for i in items if i not in src.columns]
+        if unknown:
+            raise ValueError(f"drop_items(): items not in the data: {unknown}.")
+        if len(items) >= src.shape[1] - 1:
+            raise ValueError("drop_items(): at least two items must remain.")
+        data = src.drop(columns=items)
+        cols = list(data.columns)
+        return self._rebuild(data, self._rebuild_kwargs(cols, {}), new_object, name,
+                             dict(method="drop_items", items=items), self._carry_edits(dropped_items=items))
+
+    def drop_persons(self, persons, new_object=False, name=None):
+        """
+        Remove persons from the data (for MFRM, all their ratings). The object is rebuilt from its current data
+        with the same constructor settings, so calibrations and other results are cleared (one UserWarning if
+        there were any).
+
+        new_object=False (default): the object itself is rebuilt, as for cleaning the data before analysis.
+        new_object=True, on a calibrated object: the edited data go to a new object, stored in self.derived
+        under name (default 'drop_persons_1', ...), and returned; this object and its results are unchanged. On
+        an object not yet calibrated it edits in place (see drop_items()). The removed persons are listed in
+        dropped_persons.
+
+        Returns the object edited (self, or the new object).
+        """
+        persons = self._as_list(persons)
+        src = self._edit_source()
+        level = self._person_level(src.index)
+        unknown = [p for p in persons if p not in set(level)]
+        if unknown:
+            raise ValueError(f"drop_persons(): persons not in the data: {unknown}.")
+        data = src[~level.isin(persons)]
+        return self._rebuild(data, self._rebuild_kwargs(list(data.columns), {}), new_object, name,
+                             dict(method="drop_persons", persons=persons), self._carry_edits(dropped_persons=persons))
+
+    def resolve_dif(self, items, covariate, new_object=False, name=None, missing_label="missing", min_responses=20):
+        """
+        Resolve DIF by splitting items into one copy per group of a covariate in the exogenous data: the copy
+        "Item_3 [Female]" holds the responses of persons in the group Female to Item_3 and is missing for
+        everyone else. Persons with no value for the covariate form a group of their own (copy
+        "Item_3 [missing]", label set by missing_label), so none of their responses is lost. The other items
+        are unchanged, so they link the groups. The object is rebuilt with the same constructor settings
+        (PCM: each copy keeps its item's maximum score), so calibrations and other results are cleared.
+
+        items: an item name or a list of them, all split by the same covariate. new_object and name as in
+        drop_items(). min_responses: one UserWarning names any copy with fewer responses than this (its
+        estimate is poorly determined). The splits are recorded in resolved_items (item -> covariate and
+        copies); dif_test() on the same covariate leaves the copies out, as each is answered by one group only.
+
+        Returns the object edited (self, or the new object).
+        """
+        items = self._as_list(items)
+        ex = self._init_kwargs.get("exogenous")
+        if ex is None:
+            raise ValueError("resolve_dif() needs exogenous data: pass exogenous= to the constructor.")
+        if covariate not in ex.columns:
+            raise ValueError(f"resolve_dif(): {covariate!r} is not a column of the exogenous data.")
+        src = self._edit_source()
+        unknown = [i for i in items if i not in src.columns]
+        if unknown:
+            raise ValueError(f"resolve_dif(): items not in the data: {unknown}.")
+        groups = ex[covariate].reindex(self._person_level(src.index))
+        groups.index = src.index
+        levels = sorted(groups.dropna().unique(), key=str)
+        if groups.isna().any():
+            if missing_label in [str(lv) for lv in levels]:
+                raise ValueError(
+                    f"resolve_dif(): {covariate!r} already has a value {missing_label!r}, the label for persons "
+                    "with no value; pass another missing_label."
+                )
+            levels = levels + [None]
+        if len(levels) < 2:
+            raise ValueError(f"resolve_dif(): {covariate!r} has fewer than two groups among these persons.")
+        new_cols, source_of, resolved, thin = {}, {}, {}, []
+        for col in src.columns:
+            if col not in items:
+                new_cols[col] = src[col]
+                continue
+            copies = []
+            for lv in levels:
+                label = missing_label if lv is None else lv
+                cname = f"{col} [{label}]"
+                if cname in src.columns or cname in new_cols:
+                    raise ValueError(f"resolve_dif(): the copy name {cname!r} is already an item name.")
+                mask = groups.isna() if lv is None else (groups == lv)
+                new_cols[cname] = src[col].where(mask.to_numpy())
+                source_of[cname] = col
+                copies.append(cname)
+                n = int(new_cols[cname].notna().sum())
+                if n < min_responses:
+                    thin.append(f"{cname} ({n})")
+            resolved[col] = dict(covariate=covariate, copies=copies)
+        data = pd.DataFrame(new_cols, index=src.index)
+        if thin:
+            warnings.warn(
+                f"resolve_dif(): {len(thin)} item cop{'y has' if len(thin) == 1 else 'ies have'} fewer than "
+                f"{min_responses} responses, so {'its estimate is' if len(thin) == 1 else 'their estimates are'} "
+                f"poorly determined: {', '.join(thin)}.",
+                UserWarning,
+                stacklevel=3,
+            )
+        return self._rebuild(data, self._rebuild_kwargs(list(data.columns), source_of), new_object, name,
+                             dict(method="resolve_dif", items=items, covariate=covariate),
+                             self._carry_edits(resolved=resolved))
+
+    def restore_data(self, new_object=False, name=None):
+        """
+        Rebuild the object from original_data, the responses it was created from, with the same constructor
+        settings: undoes drop_items(), drop_persons(), resolve_dif() (and MFRM's drop_facet_elements()). Not
+        available if the object was created with keep_original_data=False. new_object and name as in
+        drop_items(). Returns the object edited (self, or the new object).
+        """
+        orig = self.__dict__.get("original_data")
+        if orig is None:
+            raise ValueError(
+                "restore_data(): the original data were not kept (keep_original_data=False when the object was "
+                "created)."
+            )
+        kwargs = self._rebuild_kwargs(list(orig.columns), {})
+        kwargs.update(self._restore_kwargs())
+
+        def carry(target):
+            target.dropped_items, target.dropped_persons, target.resolved_items = [], [], {}
+
+        return self._rebuild(orig.copy(), kwargs, new_object, name, dict(method="restore_data"), carry)
+
+    def _restore_kwargs(self):
+        return {}
+
     def std_residuals_hist(
         self,
         std_residual_list,
@@ -3746,7 +3990,7 @@ class Rasch:
             )
 
     # set by a caller for the fit it is about to run (global_fit()'s subsets, bootstrap resamples)
-    _KEEP_ON_REFIT = frozenset({"_pre_fit_attrs", "_cml_fixed_hessian", "_cml_unused_fit", "_call_log"})
+    _KEEP_ON_REFIT = frozenset({"_pre_fit_attrs", "_cml_fixed_hessian", "_cml_unused_fit", "_call_log", "derived"})
 
     def _clear_fit_results(self):
         """
@@ -5714,7 +5958,7 @@ class Rasch:
         scratch = group._with_pooled_items(pooled, others, shift)
         return scratch._log_likelihood(persons=persons - shift)
 
-    def _dif_group_setup(self, non_extreme, covariate, reference):
+    def _dif_group_setup(self, non_extreme, covariate, reference, missing="exclude"):
         """
         Shared covariate/reference-focal group setup for dif_test(),
         identical across SLM/PCM/RSM/MFRM -- the only thing that differs
@@ -5756,7 +6000,18 @@ class Rasch:
         if covariate not in self.exogenous.columns:
             raise ValueError(f"'{covariate}' is not a column in self.exogenous.")
 
-        cov_values = self.exogenous.loc[non_extreme, covariate].dropna()
+        if missing not in ("exclude", "group"):
+            raise ValueError("missing must be 'exclude' or 'group'.")
+        cov_values = self.exogenous.loc[non_extreme, covariate]
+        if missing == "group" and cov_values.isna().any():
+            # persons with no value form a group of their own, labelled 'missing'
+            if "missing" in [str(v) for v in cov_values.dropna().unique()]:
+                raise ValueError(
+                    f"missing='group': {covariate!r} already has a value 'missing', the label for persons with no "
+                    "value."
+                )
+            cov_values = cov_values.astype(object).where(cov_values.notna(), "missing")
+        cov_values = cov_values.dropna()
         n_missing = len(non_extreme) - len(cov_values)
 
         levels = cov_values.value_counts()
@@ -5791,8 +6046,18 @@ class Rasch:
         if n_missing > 0:
             warnings.warn(
                 f"{n_missing} non-extreme person(s) have a missing value for "
-                f"'{covariate}' and were excluded. Group sizes used: "
-                f"{group_sizes}.",
+                f"'{covariate}' and were excluded (missing='group' tests them as a group of their own). Group "
+                f"sizes used: {group_sizes}.",
+                UserWarning,
+                stacklevel=3,
+            )
+
+        split = [i for i, r in getattr(self, "resolved_items", {}).items() if r["covariate"] == covariate]
+        self.dif_resolved_items = split
+        if split:
+            warnings.warn(
+                f"Item(s) split by resolve_dif() on {covariate!r} are not tested, as each copy is answered by one "
+                f"group only: {', '.join(map(str, split))} (see resolved_items).",
                 UserWarning,
                 stacklevel=3,
             )

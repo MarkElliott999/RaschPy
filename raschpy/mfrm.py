@@ -557,6 +557,7 @@ class MFRM(Rasch):
         exogenous=None,
         drop_facet_elements=None,
         min_persons=3,
+        keep_original_data=True,
         _keep_empty=False,
     ):
         """
@@ -626,6 +627,11 @@ class MFRM(Rasch):
             source of badly wrong estimates; from 3 persons upwards the rate
             fell to a few percent.
 
+        keep_original_data : bool, default True
+            If True, keeps a copy of the responses as passed in original_data, so that restore_data() can
+            undo drop_items(), drop_persons() and resolve_dif(), and a replay script (save(script=True))
+            starts from them. False keeps no copy, for very large data.
+
         Attributes set
         --------------
         responses : pandas.DataFrame
@@ -678,6 +684,9 @@ class MFRM(Rasch):
         # rater sub-parameterisation string, e.g. 'centrality', copied
         # verbatim from the sim object below -- see recovery_stats()).
         self.model = "MFRM"
+        self._store_original(responses, keep_original_data)
+        self._init_drop = drop_facet_elements
+        self.dropped_items, self.dropped_persons, self.resolved_items = [], [], {}
 
         # Constructor settings, reused by drop_facet_elements() to rebuild.
         self._init_kwargs = dict(
@@ -1040,20 +1049,24 @@ class MFRM(Rasch):
         facet = "rater" if facet is None else facet
         return facet_plural if facet_plural is not None else facet + "s"
 
-    def drop_facet_elements(self, which):
-        """
-        Remove facet elements (e.g. raters) from the object, e.g. after the
-        warning on creation about facet elements that rated very few persons, or to exclude a facet element whose
-        rating behaviour is erratic. Aliased as drop_{facet_plural}() (e.g.
-        drop_raters()).
+    def _rebuild_kwargs(self, columns, source_of):
+        """Constructor arguments for a rebuild (drop_items(), drop_persons(), resolve_dif(), restore_data())."""
+        return dict(self._init_kwargs, max_score=self.max_score, drop_facet_elements=None)
 
-        The object is rebuilt from its current responses with the same
-        constructor settings (max_score, extreme_persons, no_of_classes,
-        facet, facet_plural, validate, exogenous, min_persons), so all
-        calibrations and other results are cleared; self.generating (for
-        objects created from a simulation) and renamed facet elements and
-        persons are kept. Persons left with no responses are removed as
-        invalid, as on creation.
+    def _restore_kwargs(self):
+        # restore_data(): the facet elements dropped by the constructor stay dropped, as when it was created
+        return dict(drop_facet_elements=self.__dict__.get("_init_drop"))
+
+    def drop_facet_elements(self, which, new_object=False, name=None):
+        """
+        Remove facet elements (e.g. raters) from the data, e.g. after the warning on creation about facet
+        elements that rated very few persons, or to exclude a facet element whose rating behaviour is erratic.
+        Aliased as drop_{facet_plural}() (e.g. drop_raters()).
+
+        The object is rebuilt from its current data with the same constructor settings, so calibrations and
+        other results are cleared (one UserWarning if there were any); self.generating (for objects created
+        from a simulation) and renamed facet elements and persons are kept. Persons left with no responses are
+        removed as invalid, as on creation.
 
         Parameters
         ----------
@@ -1061,11 +1074,20 @@ class MFRM(Rasch):
             'thin' removes facet elements that rated fewer than min_persons
             persons; 'extreme' removes those that used only the lowest or
             only the highest score category; a list removes the named ones.
+        new_object : bool, default False
+            False: this object is rebuilt, as for cleaning the data before analysis. True, on a calibrated
+            object: the edited data go to a new object, stored in self.derived under name with .parent,
+            .derived_name and .derivation, and returned; this object and its results are unchanged. On an
+            object not yet calibrated, True edits it in place (nothing to keep).
+        name : str or None
+            The new object's key in self.derived (default 'drop_facet_elements_1', ...).
 
         Attributes set
         --------------
         dropped_facet_elements : list
             All facet elements removed so far, on creation and by this method.
+
+        Returns the object edited (self, or the new object).
         """
         if isinstance(which, str) and which not in ("thin", "extreme"):
             raise ValueError(
@@ -1076,20 +1098,17 @@ class MFRM(Rasch):
             unknown = [fe for fe in which if fe not in self.facet_names]
             if unknown:
                 raise ValueError(f"Names not in the data: {unknown}.")
-        source = pd.concat([self.responses, self.extreme_persons])
-        source = source[~source.index.duplicated()]
-        kwargs = dict(self._init_kwargs, max_score=self.max_score)
-        generating = getattr(self, "generating", None)
+        src = self._edit_source()
+        kwargs = dict(self._rebuild_kwargs(list(src.columns), {}), drop_facet_elements=which)
         previously_dropped = list(self.dropped_facet_elements)
-        call_log = self.__dict__.get("_call_log")  # the replay log (raschpy/_replay.py) continues across the rebuild
-        self.__dict__.clear()
-        self.__init__(source, drop_facet_elements=which, **kwargs)
-        if generating is not None:
-            self.generating = generating
-        if call_log is not None:
-            self._call_log = call_log
-        self.dropped_facet_elements = previously_dropped + self.dropped_facet_elements
-        setattr(self, f"dropped_{self.facets}", self.dropped_facet_elements)
+        edits = self._carry_edits()
+
+        def carry(target):
+            edits(target)
+            target.dropped_facet_elements = previously_dropped + target.dropped_facet_elements
+            setattr(target, f"dropped_{target.facets}", target.dropped_facet_elements)
+
+        return self._rebuild(src, kwargs, new_object, name, dict(method="drop_facet_elements", which=which), carry)
 
     def rename_facet_element(self, old, new):
         """
@@ -13924,6 +13943,7 @@ class MFRM(Rasch):
         robust=False,
         log_lik_tol=0.000001,
         seed=None,
+        missing="exclude",
     ):
         """
         Differential Item Functioning (DIF) and Differential Category
@@ -14096,6 +14116,9 @@ class MFRM(Rasch):
         matrix_marginals, regression, robust, log_lik_tol :
             Passed to each group's calibrate() call. matrix_marginals and
             regression are not passed to the bootstrap.
+        missing : {'exclude', 'group'}, default 'exclude'
+            Persons with no value for the covariate: 'exclude' leaves them out of the test (one
+            UserWarning gives how many); 'group' tests them as a group of their own, labelled 'missing'.
         seed : int or None, default None
             Seed for each group's bootstrap.
 
@@ -14166,7 +14189,7 @@ class MFRM(Rasch):
         ]
 
         cov_values, reference, focal_levels, group_sizes, n_missing = (
-            self._dif_group_setup(non_extreme, covariate, reference)
+            self._dif_group_setup(non_extreme, covariate, reference, missing=missing)
         )
         focal_levels, excluded_groups = self._dif_linked_focal_levels(
             cov_values,

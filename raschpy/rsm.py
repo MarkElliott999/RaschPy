@@ -34,6 +34,10 @@ class RSM(Rasch):
 
     _SHARED_THRESHOLDS = True
 
+    def _rebuild_kwargs(self, columns, source_of):
+        """Constructor arguments for a rebuild (drop_items(), drop_persons(), resolve_dif(), restore_data())."""
+        return dict(self._init_kwargs, max_score=self.max_score)
+
     def __init__(
         self,
         responses,
@@ -42,6 +46,7 @@ class RSM(Rasch):
         no_of_classes=5,
         validate=True,
         exogenous=None,
+        keep_original_data=True,
     ):
         """
         Initialise a Rating Scale Model object.
@@ -81,6 +86,11 @@ class RSM(Rasch):
             via UserWarning plus the exogenous_only_persons /
             no_exogenous_persons attributes, rather than raising.
 
+        keep_original_data : bool, default True
+            If True, keeps a copy of the responses as passed in original_data, so that restore_data() can
+            undo drop_items(), drop_persons() and resolve_dif(), and a replay script (save(script=True))
+            starts from them. False keeps no copy, for very large data.
+
         Attributes set
         --------------
         responses : pandas.DataFrame
@@ -115,6 +125,10 @@ class RSM(Rasch):
         """
 
         self.model = "RSM"
+        self._init_kwargs = dict(extreme_persons=extreme_persons, no_of_classes=no_of_classes, validate=validate,
+                                 exogenous=exogenous)
+        self._store_original(responses, keep_original_data)
+        self.dropped_items, self.dropped_persons, self.resolved_items = [], [], {}
 
         # Sim-aware instantiation: store sim attributes in self.generating namespace
         from raschpy.simulation.rsm_sim import RSM_Sim
@@ -4678,6 +4692,7 @@ class RSM(Rasch):
         matrix_power=None,
         log_lik_tol=None,
         seed=None,
+        missing="exclude",
     ):
         """
         Differential Item Functioning (DIF) test by an exogenous person
@@ -4953,6 +4968,9 @@ class RSM(Rasch):
             literature-standard .05, independent of `alpha`.
         no_of_samples : int, default 500
             Bootstrap resamples for each group's std_errors() call (bootstrap SEs only).
+        missing : {'exclude', 'group'}, default 'exclude'
+            Persons with no value for the covariate: 'exclude' leaves them out of the test (one
+            UserWarning gives how many); 'group' tests them as a group of their own, labelled 'missing'.
         seed : int or None, default None
             Seed passed through to each group's internal std_errors() call.
             None draws fresh entropy each call.
@@ -5048,7 +5066,7 @@ class RSM(Rasch):
         non_extreme = self.responses.index[(scores > min_scores) & (scores < max_scores)]
 
         cov_values, reference, focal_levels, group_sizes, n_missing = (
-            self._dif_group_setup(non_extreme, covariate, reference)
+            self._dif_group_setup(non_extreme, covariate, reference, missing=missing)
         )
         focal_levels, excluded_groups = self._dif_linked_focal_levels(
             cov_values,

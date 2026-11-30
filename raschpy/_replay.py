@@ -58,6 +58,11 @@ def _copy_arg(v):
     return v
 
 
+class _OwnData:
+    """Stands for the constructor's data in the log of an object made with keep_original_data=False: the replay
+    script then starts from the object's own data."""
+
+
 def _is_raschpy(v):
     return type(v).__module__.split(".")[0] == "raschpy"
 
@@ -84,8 +89,10 @@ def _logged(f, name):
             order = list(sig.parameters)
             passed = dict(sorted(passed.items(), key=lambda kv: order.index(kv[0])))
         # *args / **kwargs parameters keep their own names (a tuple and a dict)
-        record = dict(time=_now(), method=name, args={k: _copy_arg(v) for k, v in passed.items()}, seed=seed,
-                      ok=True, error=None, added=[])
+        # the constructor's data are not copied here: the object's original_data serves (below)
+        record = dict(time=_now(), method=name, seed=seed, ok=True, error=None, added=[],
+                      args={k: (v if name == "__init__" and k == "responses" else _copy_arg(v))
+                            for k, v in passed.items()})
         before = set(vars(self))
         _state.depth = 1
         try:
@@ -99,9 +106,19 @@ def _logged(f, name):
                 if record["ok"]:
                     self._call_log = {"owner": self, "calls": []}
                     log = self._call_log
+                    if isinstance(record["args"].get("responses"), pd.DataFrame):
+                        # one copy of the data: original_data, or none (keep_original_data=False)
+                        orig = self.__dict__.get("original_data")
+                        record["args"]["responses"] = orig if orig is not None else _OwnData()
             if log is not None and log.get("owner") is self:
                 record["added"] = sorted(set(vars(self)) - before - {"_call_log"})
                 log["calls"].append(record)
+        # an object returned by the call and made inside it (e.g. drop_items(new_object=True)) starts its own log
+        if (out is not None and out is not self and _is_raschpy(out) and hasattr(out, "__dict__")
+                and getattr(type(out).__init__, "_rp_logged", False) and "_call_log" not in out.__dict__
+                and log is not None and log.get("owner") is self):
+            out._call_log = {"owner": out, "calls": []}
+            record["returned"] = out
         return out
 
     method._rp_logged = True
@@ -185,7 +202,8 @@ def build(obj, path, full=False):
     def var(o):
         if id(o) not in names:
             base = type(o).__name__.lower()
-            n = base if base not in names.values() else f"{base}_{sum(v.startswith(base) for v in names.values()) + 1}"
+            same = [v for v in names.values() if v == base or (v.startswith(base + "_") and v[len(base) + 1:].isdigit())]
+            n = base if not same else f"{base}_{len(same) + 1}"
             names[id(o)] = n
             objects.append(o)
         return names[id(o)]
@@ -203,14 +221,27 @@ def build(obj, path, full=False):
         inputs[key] = v
         return f'inputs["{key}"]'
 
-    # the calls of the object and of any RaschPy objects its calls were given (e.g. a simulation), in time order
-    var(obj)
-    calls, seen = [], set()
+    # the tree: the top of obj's chain of parents (objects made by drop_items(new_object=True) and the like) and
+    # every object made from it, so a saved child is rebuilt with what it was made from; plus any RaschPy objects
+    # the calls were given (e.g. a simulation); their calls in time order
+    root = obj
+    while _owns_log(root.__dict__.get("parent")):
+        root = root.__dict__["parent"]
+    var(root)
+    tree = {id(root)}
+    calls, own_data = [], []
     i = 0
     while i < len(objects):
         o = objects[i]
-        for rec in o._call_log["calls"]:
+        recs = _own_data_records(o) if _uses_own_data(o) else o._call_log["calls"]
+        if recs is not o._call_log["calls"]:
+            own_data.append(names[id(o)])
+        for rec in recs:
             calls.append((rec["time"], o, rec))
+            r = rec.get("returned")
+            if r is not None and _owns_log(r):
+                var(r)
+                tree.add(id(r))
             for v in rec["args"].values():
                 if _is_raschpy(v) and _owns_log(v):
                     var(v)
@@ -224,7 +255,7 @@ def build(obj, path, full=False):
                 if _is_raschpy(v) and _owns_log(v):
                     last_use[id(v)] = t
         calls = [(t, o, rec) for t, o, rec in calls
-                 if rec["ok"] and (o is obj or t < last_use.get(id(o), 0))
+                 if rec["ok"] and (id(o) in tree or t < last_use.get(id(o), 0))
                  and not (_is_output(rec["method"]) and not rec["added"])]
 
     for t, o, rec in calls:
@@ -241,6 +272,9 @@ def build(obj, path, full=False):
             args.append(f"{k}={src(v, label)}")
         call = (f"{names[id(o)]} = {_public_name(type(o))}({', '.join(args)})" if rec["method"] == "__init__"
                 else f"{names[id(o)]}.{rec['method']}({', '.join(args)})")
+        r = rec.get("returned")
+        if r is not None and id(r) in names:
+            call = f"{names[id(r)]} = {call}"
         when = datetime.datetime.fromtimestamp(t / 1e9).isoformat(timespec="seconds")
         note = f"  # seed drawn for seed=None" if rec["seed"] is not None else ""
         if not rec["ok"]:
@@ -266,6 +300,11 @@ def build(obj, path, full=False):
     ]
     if inputs:
         head += [f"Tables, arrays and other inputs are read from {inputs_file.name} (sha256 {digest}).", ]
+    if own_data:
+        head += [f"{', '.join(own_data)}: made with keep_original_data=False, so the script starts from that object's",
+                 "data as it is now (after validation and its last in-place edit), not from the data first passed."]
+    if obj is not root:
+        head += [f"The saved object is {names[id(obj)]}, made from {names[id(root)]}."]
     head += ['"""', "import hashlib", "import pathlib", "import warnings", "", "import raschpy as rp", ""]
     head += [f'if rp.__version__ != "{raschpy.__version__}":',
              f'    warnings.warn(f"written by RaschPy {raschpy.__version__}; running {{rp.__version__}}, so results '
@@ -278,6 +317,35 @@ def build(obj, path, full=False):
     head.append("")
     script.write_text("\n".join(head + lines) + "\n")
     return str(script)
+
+
+_EDITS = {"drop_items", "drop_persons", "drop_facet_elements", "resolve_dif", "restore_data"}
+
+
+def _uses_own_data(o):
+    init = [r for r in o._call_log["calls"] if r["method"] == "__init__"]
+    return bool(init) and isinstance(init[0]["args"].get("responses"), _OwnData)
+
+
+def _own_data_records(o):
+    """The calls to replay for an object made with keep_original_data=False: a constructor on its own current
+    data (after its last in-place edit) and the calls after that edit."""
+    calls = o._call_log["calls"]
+    last = max([i for i, r in enumerate(calls)
+                if r["ok"] and r["method"] in _EDITS and r.get("returned") is None], default=0)
+    early = [r for r in calls[: last + 1] if r.get("returned") is not None]
+    if early and last:
+        raise ValueError(
+            "save(script=True): this object was made with keep_original_data=False and edited in place after "
+            "objects were made from it, so the script cannot rebuild those objects; create it with "
+            "keep_original_data=True to get a script."
+        )
+    data = o._edit_source()
+    args = {"responses": data}
+    args.update(o._rebuild_kwargs(list(data.columns), {}))
+    args["keep_original_data"] = False
+    first = dict(calls[0], args=args, added=[])
+    return [first] + list(calls[last + 1:])
 
 
 @functools.lru_cache(maxsize=None)
