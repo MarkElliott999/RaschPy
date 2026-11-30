@@ -1,4 +1,4 @@
-"""v2.1.0 data editing: drop_items(), drop_persons(), drop_facet_elements(), resolve_dif(), restore_data(),
+"""v2.1.0 data editing: drop_items(), drop_persons(), drop_facet_elements(), resolve_dif(), the undo methods,
 original_data / keep_original_data, the derived tree, and dif_test(missing=)."""
 import warnings
 
@@ -101,17 +101,86 @@ def test_resolve_dif_label_clash_and_thin_copies():
         m.resolve_dif("Item_1", "sex", min_responses=150)
 
 
-def test_restore_data_undoes_the_edits():
+def test_undo_edits_and_undo_drops():
     m = _pcm()
-    m.drop_items("Item_8")
+    m.drop_items(["Item_7", "Item_8"])
+    m.delete_responses([("Person_1", "Item_1"), ("Person_2", "Item_2")])
     _quiet(m.resolve_dif, "Item_1", "sex")
-    r = m.restore_data()
-    assert r is m and m.no_of_items == 8 and m.dropped_items == [] and m.resolved_items == {}
+    m.reverse_score("Item_3")
+    assert [e["method"] for e in m.edits] == ["drop_items", "delete_responses", "resolve_dif", "reverse_score"]
+    m.undo_drop_items("Item_7")
+    assert "Item_7" in m.item_names and m.dropped_items == ["Item_8"]
+    m.undo_delete_responses(("Person_2", "Item_2"))
+    assert m.deleted_responses == [("Person_1", "Item_1 [F]")] or m.deleted_responses == [("Person_1", "Item_1")]
+    m.undo_edits(1)
+    assert m.reversed_items == [] and [e["method"] for e in m.edits][-1] == "resolve_dif"
+    m.undo_edits("all")
+    assert m.edits == [] and m.no_of_items == 8 and m.dropped_items == [] and m.resolved_items == {}
     assert list(m.max_score_vector) == [3] * 4 + [2] * 4
+    pd.testing.assert_frame_equal(m.responses, m.original_data.loc[m.responses.index], check_dtype=False)
+    with pytest.raises(ValueError, match="not removed by an edit"):
+        m.undo_drop_items("Item_1")
     n = _pcm(keep=False)
-    assert n.original_data is None
+    n.drop_items("Item_8")
     with pytest.raises(ValueError, match="keep_original_data=False"):
-        n.restore_data()
+        n.undo_edits()
+
+
+def test_renames_are_edits_and_keep_the_object_consistent():
+    m = _pcm()
+    m.rename_item("Item_1", "Q1")
+    m.rename_person("Person_1", "P1")
+    assert list(m.item_names)[0] == "Q1" and m.max_score_vector.index[0] == "Q1"
+    assert "P1" in m.person_names and "P1" in m.exogenous.index
+    _quiet(m.calibrate)
+    assert "Q1" in m.items.index
+    m.undo_edits(2)
+    assert list(m.item_names)[0] == "Item_1" and "Person_1" in m.exogenous.index
+
+
+def test_scoring_edits():
+    m = _pcm()
+    orig = m.responses["Item_3"].copy()
+    m.reverse_score("Item_3")
+    pd.testing.assert_series_equal(m.responses["Item_3"], 3 - orig, check_dtype=False)
+    m.collapse_categories("Item_1", (1, 2))
+    assert m.max_score_vector["Item_1"] == 2 and set(m.responses["Item_1"].dropna()) <= {0, 1, 2}
+    with pytest.raises(ValueError, match="keep the order"):
+        m.rescore("Item_2", {0: 1, 1: 0, 2: 1, 3: 2})
+    with pytest.raises(ValueError, match="no gaps"):
+        m.rescore("Item_2", {0: 0, 1: 2, 2: 2, 3: 3})
+    r = rp.RSM(S.RSM_Sim(6, 200, 3, seed=3), validate=False)
+    with pytest.raises(ValueError, match="one rating scale"):
+        r.rescore("Item_1", {0: 0, 1: 1, 2: 1, 3: 2})
+    r.rescore(mapping={0: 0, 1: 1, 2: 1, 3: 2})
+    assert r.max_score == 2
+    s = rp.SLM(S.SLM_Sim(6, 100, seed=1), validate=False)
+    with pytest.raises(ValueError, match="dichotomous"):
+        s.rescore(mapping={0: 0, 1: 1})
+
+
+def test_combine_items():
+    s = rp.SLM(S.SLM_Sim(10, 300, seed=2), validate=False)
+    c = s.combine_items({"T1": ["Item_1", "Item_2", "Item_3"]})
+    assert type(c) is rp.PCM and c is not s and s.derived == {"combine_items_1": c}
+    assert list(c.item_names)[0] == "T1" and c.max_score_vector["T1"] == 3
+    total = s.responses[["Item_1", "Item_2", "Item_3"]].sum(axis=1)
+    pd.testing.assert_series_equal(c.responses["T1"], total, check_names=False, check_dtype=False)
+    p = _pcm()
+    out = p.combine_items({"T": ["Item_1", "Item_5"]})
+    assert out is p and p.max_score_vector["T"] == 5 and p.combined_items == {"T": ["Item_1", "Item_5"]}
+    with pytest.raises(ValueError, match="not available for MFRM"):
+        rp.MFRM(S.MFRM_Sim(4, 60, 3, 2, model="global", seed=1), max_score=2, validate=False).combine_items(
+            {"T": ["Item_1", "Item_2"]})
+
+
+def test_set_exogenous_and_boolean_selection():
+    m = _pcm()
+    _quiet(m.calibrate)
+    m.set_exogenous(pd.DataFrame({"country": ["UK", "FR"] * 150}, index=m.person_names))
+    assert hasattr(m, "items") and set(m.exogenous.columns) == {"sex", "country"}
+    c = m.drop_persons(m.exogenous["country"] != "UK", new_object=True)
+    assert c.no_of_persons == 150 and set(c.exogenous["country"]) == {"UK"}
 
 
 def test_mfrm_drops_and_split():
@@ -121,8 +190,9 @@ def test_mfrm_drops_and_split():
     m.drop_raters(["Rater_6"])
     _quiet(m.calibrate)
     c = m.drop_raters(["Rater_5"], new_object=True)
+    assert c.undo_drop_raters(["Rater_6"]) is c and "Rater_6" in c.facet_names
     assert "Rater_5" in m.facet_names and "Rater_5" not in c.facet_names
-    assert c.dropped_facet_elements == ["Rater_6", "Rater_5"] and c.dropped_raters == c.dropped_facet_elements
+    assert c.dropped_facet_elements == ["Rater_5"] and c.dropped_raters == c.dropped_facet_elements
     g = c.drop_persons(list(c.person_names[:2]))
     assert g is c and c.no_of_persons == len(m.person_names) - 2
     s = c.resolve_dif("Item_1", "sex")

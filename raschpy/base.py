@@ -1375,192 +1375,38 @@ class Rasch:
         alpha = (k / (k - 1)) * (1 - data.var(ddof=1).sum() / total_var)
         return float(alpha)
 
-    def rename_item(self, old, new):
-        """
-        Rename a single item in self.responses.
-
-        Parameters
-        ----------
-        old : str
-            Current item name (must be a column in self.responses).
-        new : str
-            Desired new item name. Must be a string and not already in use.
-
-        Returns
-        -------
-        None
-        """
-        if old not in self.responses.columns:
-            warnings.warn(
-                f"Old item name {old!r} not found in data.", UserWarning, stacklevel=2
-            )
-            return
-        if not isinstance(new, str):
-            warnings.warn("Item names must be strings.", UserWarning, stacklevel=2)
-            return
-        if old == new:
-            warnings.warn(
-                "New item name is the same as the old item name.",
-                UserWarning,
-                stacklevel=2,
-            )
-            return
-        if new in self.responses.columns:
-            warnings.warn(
-                "New item name is a duplicate of an existing item name.",
-                UserWarning,
-                stacklevel=2,
-            )
-            return
-        self.responses.rename(columns={old: new}, inplace=True)
-
-    def rename_items_all(self, new_names):
-        """
-        Rename all items at once.
-
-        Parameters
-        ----------
-        new_names : list of str
-            New item names in column order. Must match item count with no duplicates.
-
-        Returns
-        -------
-        None
-        """
-        list_length = len(new_names)
-        if len(new_names) != len(set(new_names)):
-            warnings.warn(
-                "List of new item names contains duplicates.", UserWarning, stacklevel=2
-            )
-        elif list_length != self.no_of_items:
-            warnings.warn(
-                f"Incorrect number of item names: {list_length} provided, "
-                f"{self.no_of_items} items in data.",
-                UserWarning,
-                stacklevel=2,
-            )
-        else:
-            self.responses.rename(
-                columns=dict(zip(self.responses.columns, new_names)), inplace=True
-            )
-
-    def rename_person(self, old, new):
-        """
-        Rename a single person in self.responses.
-
-        Also updates self.person_names, and (where present, e.g. for SLM,
-        PCM and RSM) re-indexes self.exogenous and self.no_exogenous_persons
-        to keep them aligned. self.exogenous_only_persons is left untouched,
-        as those persons do not appear in self.responses.
-
-        Parameters
-        ----------
-        old : str
-            Current person name (must be in self.responses.index).
-        new : str
-            Desired new person name. Must be a string and not already in use.
-
-        Returns
-        -------
-        None
-        """
-        if old not in self.responses.index:
-            warnings.warn(
-                f"Old person name {old!r} not found in data.", UserWarning, stacklevel=2
-            )
-            return
-        if not isinstance(new, str):
-            warnings.warn("Person names must be strings.", UserWarning, stacklevel=2)
-            return
-        if old == new:
-            warnings.warn(
-                "New person name is the same as the old person name.",
-                UserWarning,
-                stacklevel=2,
-            )
-            return
-        if new in self.responses.index:
-            warnings.warn(
-                "New person name is a duplicate of an existing person name.",
-                UserWarning,
-                stacklevel=2,
-            )
-            return
-        self.responses.rename(index={old: new}, inplace=True)
-        self.person_names = self.responses.index
-
-        if getattr(self, "exogenous", None) is not None:
-            self.exogenous.rename(index={old: new}, inplace=True)
-        if getattr(self, "no_exogenous_persons", None) is not None:
-            self.no_exogenous_persons = self.no_exogenous_persons.map(
-                lambda name: new if name == old else name
-            )
-
-    def rename_persons_all(self, new_names):
-        """
-        Rename all persons at once.
-
-        Also updates self.person_names, and (where present, e.g. for SLM,
-        PCM and RSM) re-indexes self.exogenous and self.no_exogenous_persons
-        to keep them aligned with the renamed persons. self.exogenous_only_persons
-        is left untouched, as those persons do not appear in self.responses.
-
-        Parameters
-        ----------
-        new_names : list of str
-            New person names in index order. Must match person count with no duplicates.
-
-        Returns
-        -------
-        None
-        """
-        list_length = len(new_names)
-        if len(new_names) != len(set(new_names)):
-            warnings.warn(
-                "List of new person names contains duplicates.",
-                UserWarning,
-                stacklevel=2,
-            )
-        elif list_length != self.no_of_persons:
-            warnings.warn(
-                f"Incorrect number of person names: {list_length} provided, "
-                f"{self.no_of_persons} persons in data.",
-                UserWarning,
-                stacklevel=2,
-            )
-        elif not all(isinstance(name, str) for name in new_names):
-            warnings.warn("Person names must be strings.", UserWarning, stacklevel=2)
-        else:
-            rename_map = dict(zip(self.responses.index, new_names))
-            self.responses.rename(index=rename_map, inplace=True)
-            self.person_names = self.responses.index
-
-            if getattr(self, "exogenous", None) is not None:
-                self.exogenous.rename(index=rename_map, inplace=True)
-            if getattr(self, "no_exogenous_persons", None) is not None:
-                self.no_exogenous_persons = self.no_exogenous_persons.map(rename_map)
-
     # ------------------------------------------------------------------
-    # Data editing: dropping items and persons, resolving DIF by splitting items, restoring the data
+    # Data editing. Every edit (renames included) is recorded, resolved to names, in self.edits, and the object
+    # is rebuilt with the constructor from original_data with the whole history applied, so edits can be undone
+    # exactly (undo_edits(), undo_drop_items(), ...). With keep_original_data=False the history is still recorded
+    # but each edit is applied to the current data and cannot be undone.
     # ------------------------------------------------------------------
     # kept through an in-place rebuild (the constructor resets everything else)
-    _EDIT_KEEP = ("original_data", "_keep_original_data", "_all_max_scores", "_call_log", "derived", "parent",
-                  "derived_name", "derivation", "generating", "_init_drop")
+    _EDIT_KEEP = ("original_data", "_keep_original_data", "_original_max", "_original_exogenous", "edits",
+                  "_init_drop_names", "_call_log", "derived", "parent", "derived_name", "derivation", "generating")
+    _EDIT_RECORDS = dict(dropped_items=list, dropped_persons=list, deleted_responses=list, reversed_items=list,
+                         rescored_items=dict, combined_items=dict, resolved_items=dict, dropped_facet_elements_edits=list)
 
     def _store_original(self, passed, keep_original_data):
         """Constructor step: keep the responses as passed (a simulation's responses) as original_data, unless
-        keep_original_data=False."""
+        keep_original_data=False, and start the edit history and records."""
         self._keep_original_data = bool(keep_original_data)
         data = passed if isinstance(passed, pd.DataFrame) else getattr(passed, "responses", None)
         self.original_data = data.copy() if (keep_original_data and data is not None) else None
+        self.edits = []
+        self._reset_edit_records()
+
+    def _reset_edit_records(self):
+        for k, t in self._EDIT_RECORDS.items():
+            setattr(self, k, t())
 
     @staticmethod
     def _person_level(index):
         return index.get_level_values(1) if isinstance(index, pd.MultiIndex) else index
 
     def _edit_source(self):
-        """The object's current data for a rebuild: its responses and any persons set aside as extreme, in the
-        order of original_data where the names still match."""
+        """The object's current data: its responses and any persons set aside as extreme, in the order of
+        original_data where the names still match."""
         src = pd.concat([self.responses, self.extreme_persons])
         src = src[~src.index.duplicated()]
         orig = self.__dict__.get("original_data")
@@ -1570,19 +1416,187 @@ class Rasch:
                 src = src.loc[order]
         return src
 
-    def _rebuild_kwargs(self, columns, source_of):
-        """Constructor arguments for a rebuild on these columns (source_of: new column -> original item);
-        PCM, RSM and MFRM add their maximum scores."""
-        return dict(self._init_kwargs)
+    def _max_dict(self):
+        """Maximum score per item of the current object."""
+        cols = list(self.responses.columns)
+        if getattr(self, "model", None) == "PCM":
+            return {c: int(self.max_score_vector[c]) for c in cols}
+        return {c: int(getattr(self, "max_score", 1)) for c in cols}
 
-    def _rebuild(self, data, kwargs, new_object, name, derivation, carry):
-        """Rebuild the object (in place) or a child (new_object=True, stored in self.derived and returned) from
-        data with the constructor settings kwargs; carry(target) sets the editing records afterwards."""
-        cls = type(self)
-        if new_object and "_pre_fit_attrs" not in vars(self):
+    def _ensure_original(self):
+        # the state the history starts from, captured before the first edit (the object as constructed)
+        if "_original_max" not in self.__dict__:
+            self._original_max = self._max_dict()
+            self._original_exogenous = self._init_kwargs.get("exogenous")
+            self.__dict__.setdefault("_init_drop_names", [])
+
+    def _records_now(self):
+        return {k: (list(getattr(self, k, [])) if t is list else dict(getattr(self, k, {})))
+                for k, t in self._EDIT_RECORDS.items()}
+
+    def _state_now(self):
+        return dict(data=self._edit_source(), maxs=self._max_dict(), exog=self._init_kwargs.get("exogenous"),
+                    records=self._records_now(), init_drop=list(self.__dict__.get("_init_drop_names", [])))
+
+    def _replay_state(self, edits, init_drop=None):
+        """original_data with the edits applied: data, maximum scores, exogenous table, records."""
+        orig = self.__dict__.get("original_data")
+        if orig is None:
+            raise ValueError(
+                "This edit needs the original data, which were not kept (keep_original_data=False when the "
+                "object was created)."
+            )
+        state = dict(data=orig.copy(), maxs=dict(self._original_max), exog=self._original_exogenous,
+                     records={k: t() for k, t in self._EDIT_RECORDS.items()},
+                     init_drop=list(self.__dict__.get("_init_drop_names", []) if init_drop is None else init_drop))
+        for step in edits:
+            self._apply_step(state, step)
+        return state
+
+    # --------------------------------------------------------------- the edits, as transformations of the data
+    def _apply_step(self, state, step):
+        kind = step.get("kind", step["method"])
+        data, maxs, rec = state["data"], state["maxs"], state["records"]
+        multi = isinstance(data.index, pd.MultiIndex)
+        if kind == "rename_items":
+            m = step["mapping"]
+            state["data"] = data.rename(columns=m)
+            state["maxs"] = {m.get(k, k): v for k, v in maxs.items()}
+        elif kind == "rename_persons":
+            m = step["mapping"]
+            state["data"] = data.rename(index=m, level=1) if multi else data.rename(index=m)
+            if state["exog"] is not None:
+                state["exog"] = state["exog"].rename(index=m)
+        elif kind == "rename_facet_elements":
+            state["data"] = data.rename(index=step["mapping"], level=0)
+        elif kind == "set_exogenous":
+            state["exog"] = step["table"]
+        elif kind == "drop_items":
+            state["data"] = data.drop(columns=step["items"])
+            for i in step["items"]:
+                maxs.pop(i, None)
+            rec["dropped_items"] += list(step["items"])
+        elif kind == "drop_persons":
+            state["data"] = data[~self._person_level(data.index).isin(step["persons"])]
+            rec["dropped_persons"] += list(step["persons"])
+        elif kind == "drop_facet_elements":
+            state["data"] = data[~data.index.get_level_values(0).isin(step["names"])]
+            rec["dropped_facet_elements_edits"] += list(step["names"])
+        elif kind == "delete_responses":
+            data = data.copy()
+            for cell in step["cells"]:
+                row, item = (cell[0], cell[1]) if not multi else ((cell[0], cell[1]), cell[2])
+                data.loc[row, item] = np.nan
+            state["data"] = data
+            rec["deleted_responses"] += list(step["cells"])
+        elif kind == "reverse_score":
+            data = data.copy()
+            for i in step["items"]:
+                data[i] = maxs[i] - data[i]
+                if i in rec["reversed_items"]:
+                    rec["reversed_items"].remove(i)
+                else:
+                    rec["reversed_items"].append(i)
+            state["data"] = data
+        elif kind == "rescore":
+            data = data.copy()
+            for i, mp in step["mapping"].items():
+                data[i] = data[i].map(lambda x, mp=mp: mp.get(int(x), np.nan) if pd.notna(x) else np.nan)
+                maxs[i] = max(mp.values())
+                rec["rescored_items"].setdefault(i, []).append(dict(mp))
+            state["data"] = data
+        elif kind == "combine_items":
+            cols = {}
+            first = {items[0]: new for new, items in step["groups"].items()}
+            used = {i for items in step["groups"].values() for i in items}
+            for c in data.columns:
+                if c in first:
+                    new = first[c]
+                    items = step["groups"][new]
+                    cols[new] = data[items].sum(axis=1, min_count=len(items)).where(data[items].notna().all(axis=1))
+                    maxs[new] = int(sum(maxs[i] for i in items))
+                elif c not in used:
+                    cols[c] = data[c]
+            for i in used:
+                maxs.pop(i, None)
+            state["data"] = pd.DataFrame(cols, index=data.index)
+            rec["combined_items"].update({k: list(v) for k, v in step["groups"].items()})
+        elif kind == "resolve_dif":
+            groups = step["groups"]
+            labels = step["labels"]
+            g = pd.Series(self._person_level(data.index), index=data.index).map(groups)
+            cols, resolved = {}, {}
+            for c in data.columns:
+                if c not in step["items"]:
+                    cols[c] = data[c]
+                    continue
+                copies = []
+                for lab in labels:
+                    cname = f"{c} [{lab}]"
+                    cols[cname] = data[c].where((g == lab).to_numpy())
+                    maxs[cname] = maxs[c]
+                    copies.append(cname)
+                maxs.pop(c)
+                resolved[c] = dict(covariate=step["covariate"], copies=copies)
+            state["data"] = pd.DataFrame(cols, index=data.index)
+            rec["resolved_items"].update(resolved)
+        else:  # pragma: no cover
+            raise ValueError(f"unknown edit {kind!r}")
+
+    def _state_kwargs(self, state, cls):
+        kw = dict(self._init_kwargs)
+        kw["exogenous"] = state["exog"]
+        cols = list(state["data"].columns)
+        if cls.__name__ == "PCM":
+            kw["max_score_vector"] = [int(state["maxs"][c]) for c in cols]
+        elif cls.__name__ in ("RSM", "MFRM"):
+            kw["max_score"] = int(max(state["maxs"][c] for c in cols))
+        if cls.__name__ == "MFRM":
+            present = set(state["data"].index.get_level_values(0))
+            kw["drop_facet_elements"] = [r for r in state["init_drop"] if r in present] or None
+        return kw
+
+    def _edit(self, step, new_object=False, name=None, cls=None, force_new=False, edits=None, init_drop=None):
+        """Record step and rebuild: from original_data with the whole history (or, without it, from the current
+        data); edits/init_drop replace the history (undo)."""
+        self._ensure_original()
+        if edits is None:
+            hist = list(getattr(self, "edits", [])) + [step]
+            if self.__dict__.get("original_data") is not None:
+                state = self._replay_state(hist)
+            else:
+                state = self._state_now()
+                self._apply_step(state, step)
+        else:
+            hist = list(edits)
+            state = self._replay_state(hist, init_drop=init_drop)
+        cls = cls or type(self)
+        records = state["records"]
+        init_names = list(state["init_drop"])
+
+        def carry(target):
+            for k, v in records.items():
+                setattr(target, k, v)
+            target.edits = hist
+            target._init_drop_names = init_names
+            if cls.__name__ == "MFRM":
+                target.dropped_facet_elements = list(dict.fromkeys(
+                    list(target.empty_facet_elements) + init_names + records["dropped_facet_elements_edits"]))
+                setattr(target, f"dropped_{target.facets}", target.dropped_facet_elements)
+
+        return self._rebuild(state["data"], self._state_kwargs(state, cls), new_object, name, step, carry, cls,
+                             force_new)
+
+    def _rebuild(self, data, kwargs, new_object, name, derivation, carry, cls=None, force_new=False):
+        """Rebuild the object (in place) or a child (new_object=True on a calibrated object, or force_new; stored
+        in self.derived and returned) from data with the constructor settings kwargs; carry(target) sets the
+        editing records afterwards."""
+        cls = cls or type(self)
+        if new_object and not force_new and "_pre_fit_attrs" not in vars(self):
             # not yet calibrated: nothing to keep, so the edit is made in place (successive edits to a new object
             # accumulate in it until it is calibrated)
             new_object = False
+        new_object = new_object or force_new
         keep = {k: self.__dict__[k] for k in self._EDIT_KEEP if k in self.__dict__}
         if not new_object and "derivation" in keep:
             keep["derivation"] = list(keep["derivation"]) + [dict(derivation)]
@@ -1621,28 +1635,125 @@ class Rasch:
             derived[name] = target
         return target
 
+    # ------------------------------------------------------------------------------ argument resolution
     @staticmethod
     def _as_list(x):
         if isinstance(x, (str, int, np.integer, tuple)) or not hasattr(x, "__iter__"):
             return [x]
         return list(x)
 
-    def _carry_edits(self, dropped_items=(), dropped_persons=(), resolved=None):
-        prev_items = list(getattr(self, "dropped_items", []))
-        prev_persons = list(getattr(self, "dropped_persons", []))
-        prev_resolved = dict(getattr(self, "resolved_items", {}))
+    def _resolve_names(self, which, available, what, method):
+        """A name, a list of names or a boolean Series (True = selected) -> list of names, checked."""
+        if isinstance(which, pd.Series) and which.dtype == bool:
+            names = list(which.index[which.to_numpy()])
+        else:
+            names = self._as_list(which)
+        avail = set(available)
+        unknown = [n for n in names if n not in avail]
+        if unknown:
+            raise ValueError(f"{method}(): {what} not in the data: {unknown}.")
+        return names
 
-        def carry(target):
-            target.dropped_items = prev_items + list(dropped_items)
-            target.dropped_persons = prev_persons + list(dropped_persons)
-            target.resolved_items = dict(prev_resolved, **(resolved or {}))
+    def _resolve_cells(self, cells, src, method):
+        """A cell, a list of cells or a boolean DataFrame (True = selected) -> list of cells: (person, item), or
+        (facet element, person, item) for MFRM."""
+        multi = isinstance(src.index, pd.MultiIndex)
+        if isinstance(cells, pd.DataFrame):
+            mask = cells.reindex(index=src.index, columns=src.columns).fillna(False).astype(bool)
+            rows, cols = np.nonzero(mask.to_numpy())
+            out = [(*(src.index[r] if multi else (src.index[r],)), src.columns[c]) for r, c in zip(rows, cols)]
+        else:
+            out = [tuple(cells)] if isinstance(cells, tuple) else [tuple(c) for c in cells]
+        width = 3 if multi else 2
+        bad = [c for c in out if len(c) != width]
+        if bad:
+            raise ValueError(f"{method}(): each cell is ({'facet element, ' if multi else ''}person, item); got {bad[:3]}.")
+        rows = set(src.index)
+        missing = [c for c in out if ((c[0], c[1]) if multi else c[0]) not in rows or c[-1] not in src.columns]
+        if missing:
+            raise ValueError(f"{method}(): cells not in the data: {missing[:5]}.")
+        return out
 
-        return carry
+    # ------------------------------------------------------------------------------ renaming
+    def rename_item(self, old, new):
+        """
+        Rename a single item. The object is rebuilt with the new name (results are cleared, with one
+        UserWarning, if it had been calibrated); the rename is recorded in self.edits and can be undone with
+        undo_edits().
+        """
+        if old not in self.responses.columns:
+            warnings.warn(f"Old item name {old!r} not found in data.", UserWarning, stacklevel=2)
+            return
+        if not isinstance(new, str):
+            warnings.warn("Item names must be strings.", UserWarning, stacklevel=2)
+            return
+        if old == new:
+            warnings.warn("New item name is the same as the old item name.", UserWarning, stacklevel=2)
+            return
+        if new in self.responses.columns:
+            warnings.warn("New item name is a duplicate of an existing item name.", UserWarning, stacklevel=2)
+            return
+        self._edit(dict(method="rename_item", kind="rename_items", mapping={old: new}))
 
+    def rename_items_all(self, new_names):
+        """
+        Rename all items at once (new names in column order). Rebuilds and records as rename_item().
+        """
+        if len(new_names) != len(set(new_names)):
+            warnings.warn("List of new item names contains duplicates.", UserWarning, stacklevel=2)
+        elif len(new_names) != self.no_of_items:
+            warnings.warn(
+                f"Incorrect number of item names: {len(new_names)} provided, {self.no_of_items} items in data.",
+                UserWarning,
+                stacklevel=2,
+            )
+        else:
+            self._edit(dict(method="rename_items_all", kind="rename_items",
+                            mapping=dict(zip(self.responses.columns, new_names))))
+
+    def rename_person(self, old, new):
+        """
+        Rename a single person (in the responses and the exogenous data). Rebuilds and records as rename_item().
+        """
+        if old not in set(self.person_names):
+            warnings.warn(f"Old person name {old!r} not found in data.", UserWarning, stacklevel=2)
+            return
+        if not isinstance(new, str):
+            warnings.warn("Person names must be strings.", UserWarning, stacklevel=2)
+            return
+        if old == new:
+            warnings.warn("New person name is the same as the old person name.", UserWarning, stacklevel=2)
+            return
+        if new in set(self.person_names):
+            warnings.warn("New person name is a duplicate of an existing person name.", UserWarning, stacklevel=2)
+            return
+        self._edit(dict(method="rename_person", kind="rename_persons", mapping={old: new}))
+
+    def rename_persons_all(self, new_names):
+        """
+        Rename all persons at once (new names in the order of self.person_names). Rebuilds and records as
+        rename_item().
+        """
+        if len(new_names) != len(set(new_names)):
+            warnings.warn("List of new person names contains duplicates.", UserWarning, stacklevel=2)
+        elif len(new_names) != self.no_of_persons:
+            warnings.warn(
+                f"Incorrect number of person names: {len(new_names)} provided, {self.no_of_persons} persons in data.",
+                UserWarning,
+                stacklevel=2,
+            )
+        elif not all(isinstance(name, str) for name in new_names):
+            warnings.warn("Person names must be strings.", UserWarning, stacklevel=2)
+        else:
+            self._edit(dict(method="rename_persons_all", kind="rename_persons",
+                            mapping=dict(zip(self.person_names, new_names))))
+
+    # ------------------------------------------------------------------------------ dropping and deleting
     def drop_items(self, items, new_object=False, name=None):
         """
-        Remove items from the data. The object is rebuilt from its current data with the same constructor
-        settings, so calibrations and other results are cleared (one UserWarning if there were any).
+        Remove items from the data: an item name, a list of names, or a boolean Series indexed by item (True =
+        remove). The object is rebuilt from its data with the same constructor settings and the edit history,
+        so calibrations and other results are cleared (one UserWarning if there were any).
 
         new_object=False (default): the object itself is rebuilt, as for cleaning the data before analysis.
         new_object=True, on a calibrated object: the edited data go to a new object of the same class, stored in
@@ -1650,139 +1761,373 @@ class Rasch:
         .derivation (the list of edits made to it), and returned; this object and its results are unchanged. On
         an object not yet calibrated there is nothing to keep, so new_object=True edits it in place: further
         edits to a new object accumulate in it until it is calibrated. The removed items are listed in
-        dropped_items.
+        dropped_items; undo_drop_items() brings them back.
 
         Returns the object edited (self, or the new object).
         """
-        items = self._as_list(items)
         src = self._edit_source()
-        unknown = [i for i in items if i not in src.columns]
-        if unknown:
-            raise ValueError(f"drop_items(): items not in the data: {unknown}.")
-        if len(items) >= src.shape[1] - 1:
+        items = self._resolve_names(items, src.columns, "items", "drop_items")
+        if len(set(items)) >= src.shape[1] - 1:
             raise ValueError("drop_items(): at least two items must remain.")
-        data = src.drop(columns=items)
-        cols = list(data.columns)
-        return self._rebuild(data, self._rebuild_kwargs(cols, {}), new_object, name,
-                             dict(method="drop_items", items=items), self._carry_edits(dropped_items=items))
+        return self._edit(dict(method="drop_items", items=items), new_object, name)
 
     def drop_persons(self, persons, new_object=False, name=None):
         """
-        Remove persons from the data (for MFRM, all their ratings). The object is rebuilt from its current data
-        with the same constructor settings, so calibrations and other results are cleared (one UserWarning if
-        there were any).
-
-        new_object=False (default): the object itself is rebuilt, as for cleaning the data before analysis.
-        new_object=True, on a calibrated object: the edited data go to a new object, stored in self.derived
-        under name (default 'drop_persons_1', ...), and returned; this object and its results are unchanged. On
-        an object not yet calibrated it edits in place (see drop_items()). The removed persons are listed in
-        dropped_persons.
+        Remove persons from the data (for MFRM, all their ratings): a person name, a list of names, or a boolean
+        Series indexed by person (True = remove), e.g. self.exogenous['Country'] != 'UK'. Rebuilds as
+        drop_items(), with new_object and name as there. The removed persons are listed in dropped_persons;
+        undo_drop_persons() brings them back.
 
         Returns the object edited (self, or the new object).
         """
-        persons = self._as_list(persons)
         src = self._edit_source()
-        level = self._person_level(src.index)
-        unknown = [p for p in persons if p not in set(level)]
-        if unknown:
-            raise ValueError(f"drop_persons(): persons not in the data: {unknown}.")
-        data = src[~level.isin(persons)]
-        return self._rebuild(data, self._rebuild_kwargs(list(data.columns), {}), new_object, name,
-                             dict(method="drop_persons", persons=persons), self._carry_edits(dropped_persons=persons))
+        persons = self._resolve_names(persons, self._person_level(src.index), "persons", "drop_persons")
+        return self._edit(dict(method="drop_persons", persons=persons), new_object, name)
 
+    def delete_responses(self, cells, new_object=False, name=None):
+        """
+        Set single responses to missing: a cell (person, item) - for MFRM (facet element, person, item) - a list
+        of cells, or a boolean DataFrame shaped like the responses (True = delete). Persons or items left with no
+        responses are removed as on creation. Rebuilds as drop_items(), with new_object and name as there. The
+        deleted cells are listed in deleted_responses; undo_delete_responses() restores them.
+
+        Returns the object edited (self, or the new object).
+        """
+        src = self._edit_source()
+        cells = self._resolve_cells(cells, src, "delete_responses")
+        return self._edit(dict(method="delete_responses", cells=cells), new_object, name)
+
+    # ------------------------------------------------------------------------------ scoring
+    def reverse_score(self, items, new_object=False, name=None):
+        """
+        Reverse the scoring of items (reverse-keyed items): each response x becomes the item's maximum score
+        minus x. Reversing an item twice restores it. Rebuilds as drop_items(), with new_object and name as
+        there. The items currently reversed are listed in reversed_items.
+
+        Returns the object edited (self, or the new object).
+        """
+        src = self._edit_source()
+        items = self._resolve_names(items, src.columns, "items", "reverse_score")
+        return self._edit(dict(method="reverse_score", items=items), new_object, name)
+
+    def _scale_group_items(self, groups):
+        sg = getattr(self, "scale_groups", None) or {}
+        names = self._as_list(groups)
+        unknown = [g for g in names if g not in sg]
+        if unknown:
+            raise ValueError(f"no scale group named {unknown} (scale groups are known after calibrate(scale_groups=...)).")
+        return [i for g in names for i in sg[g]]
+
+    def _check_rescoring(self, maps, method):
+        """Common checks for rescore() and collapse_categories(): maps item -> {old: new}."""
+        if getattr(self, "model", None) == "SLM":
+            raise ValueError(f"{method}(): dichotomous items cannot be rescored.")
+        src = self._edit_source()
+        for i, mp in maps.items():
+            observed = set(int(x) for x in pd.unique(src[i].dropna()))
+            keys = sorted(mp)
+            if not all(isinstance(k, (int, np.integer)) and isinstance(v, (int, np.integer)) for k, v in mp.items()):
+                raise ValueError(f"{method}(): mapping for {i!r} must map integer scores to integer scores.")
+            if observed - set(keys):
+                raise ValueError(f"{method}(): mapping for {i!r} leaves observed scores unmapped: "
+                                 f"{sorted(observed - set(keys))}.")
+            vals = [mp[k] for k in keys]
+            if any(b < a for a, b in zip(vals, vals[1:])):
+                raise ValueError(f"{method}(): mapping for {i!r} must keep the order of the scores (use "
+                                 "reverse_score() to reverse an item).")
+            if set(vals) != set(range(max(vals) + 1)):
+                raise ValueError(f"{method}(): new scores for {i!r} must run 0, 1, 2, ... with no gaps; got "
+                                 f"{sorted(set(vals))}.")
+        all_items = list(src.columns)
+        if getattr(self, "model", None) in ("RSM", "MFRM"):
+            first = next(iter(maps.values()))
+            if set(maps) != set(all_items) or any(mp != first for mp in maps.values()):
+                raise ValueError(
+                    f"{method}(): {self.model} has one rating scale for all items, so every item must be rescored "
+                    "with the same mapping. To rescore some items only, use PCM (with scale_groups= for shared "
+                    "scales)."
+                )
+        sg = getattr(self, "scale_groups", None) or {}
+        for g, members in sg.items():
+            done = [i for i in members if i in maps]
+            if done and (len(done) != len(members) or any(maps[i] != maps[done[0]] for i in done)):
+                raise ValueError(
+                    f"{method}(): items {done} belong to scale group {g!r}, whose items must share a maximum "
+                    "score: rescore all its items with the same mapping (groups=...)."
+                )
+
+    def rescore(self, items=None, mapping=None, groups=None, new_object=False, name=None):
+        """
+        Rescore items: mapping {old score: new score} for every listed item, or {item: {old: new}}. A mapping
+        must cover the observed scores, keep their order and give new scores 0, 1, 2, ... with no gaps; maximum
+        scores update automatically. With neither items nor groups, every item is rescored. RSM and MFRM: every item, with the same mapping. PCM with scale groups
+        (after calibrate(scale_groups=...)): groups= names scale groups whose items are all rescored, and a
+        group's items must be rescored together. Not for SLM. Rebuilds as drop_items(), with new_object and name
+        as there. The mappings are listed in rescored_items.
+
+        Returns the object edited (self, or the new object).
+        """
+        if mapping is None:
+            raise ValueError("rescore(): give mapping={old score: new score} (or {item: {old: new}}).")
+        src = self._edit_source()
+        if all(isinstance(k, str) for k in mapping) and all(isinstance(v, dict) for v in mapping.values()):
+            maps = {i: dict(mp) for i, mp in mapping.items()}
+        else:
+            targets = self._scale_group_items(groups) if groups is not None else []
+            if items is not None:
+                targets += self._resolve_names(items, src.columns, "items", "rescore")
+            if not targets:
+                targets = list(src.columns)
+            maps = {i: {int(k): int(v) for k, v in mapping.items()} for i in dict.fromkeys(targets)}
+        self._resolve_names(list(maps), src.columns, "items", "rescore")
+        maps = {i: {int(k): int(v) for k, v in mp.items()} for i, mp in maps.items()}
+        self._check_rescoring(maps, "rescore")
+        return self._edit(dict(method="rescore", mapping=maps), new_object, name)
+
+    def collapse_categories(self, items=None, categories=None, groups=None, new_object=False, name=None):
+        """
+        Merge adjacent score categories: categories a tuple of adjacent scores, e.g. (1, 2), or a list of such
+        tuples; each tuple becomes its lowest score and the scores above are renumbered. Shorthand for
+        rescore(), with the same rules (items=, groups=, new_object, name).
+
+        Returns the object edited (self, or the new object).
+        """
+        if categories is None:
+            raise ValueError("collapse_categories(): give categories, e.g. (1, 2) or [(0, 1), (3, 4)].")
+        merges = [tuple(categories)] if isinstance(categories, tuple) else [tuple(c) for c in categories]
+        for t in merges:
+            if len(t) < 2 or list(t) != list(range(t[0], t[0] + len(t))):
+                raise ValueError(f"collapse_categories(): {t} is not a run of adjacent scores.")
+        src = self._edit_source()
+        targets = self._scale_group_items(groups) if groups is not None else []
+        if items is not None:
+            targets += self._resolve_names(items, src.columns, "items", "collapse_categories")
+        if not targets:
+            targets = list(src.columns)
+        maxs = self._max_dict()
+        maps = {}
+        for i in dict.fromkeys(targets):
+            top = maxs[i]
+            if any(c > top for t in merges for c in t):
+                raise ValueError(f"collapse_categories(): {i!r} has maximum score {top}.")
+            merged = {c: t[0] for t in merges for c in t}
+            mp, new = {}, -1
+            for k in range(top + 1):
+                if k in merged and merged[k] != k:
+                    mp[k] = mp[merged[k]]
+                else:
+                    new += 1
+                    mp[k] = new
+            maps[i] = mp
+        self._check_rescoring(maps, "collapse_categories")
+        return self._edit(dict(method="collapse_categories", kind="rescore", categories=merges, mapping=maps),
+                          new_object, name)
+
+    def combine_items(self, groups, new_object=False, name=None):
+        """
+        Combine items into super-items (testlets): groups {new item name: [items]}; each super-item's response is
+        the sum of its items' responses (missing if any of them is missing) and its maximum score the sum of
+        theirs, placed where its first item was. The result is a PCM: on PCM the edit is as drop_items() (with
+        new_object and name as there); on SLM and RSM it always makes a new PCM object, stored in self.derived and
+        returned. Not available for MFRM. The groups are listed in combined_items.
+
+        Returns the object edited (self, or the new object).
+        """
+        if getattr(self, "model", None) == "MFRM":
+            raise ValueError("combine_items() is not available for MFRM (its rating scale needs one maximum score).")
+        src = self._edit_source()
+        if not isinstance(groups, dict) or not groups:
+            raise ValueError("combine_items(): groups must be a dict {new item name: [items]}.")
+        seen = []
+        for new, items in groups.items():
+            items = self._resolve_names(items, src.columns, "items", "combine_items")
+            if len(items) < 2:
+                raise ValueError(f"combine_items(): {new!r} needs at least two items.")
+            seen += items
+        if len(seen) != len(set(seen)):
+            raise ValueError("combine_items(): an item is in more than one group.")
+        clash = [n for n in groups if n in src.columns and n not in seen]
+        if clash:
+            raise ValueError(f"combine_items(): new names already used by other items: {clash}.")
+        groups = {new: list(self._as_list(items)) for new, items in groups.items()}
+        from raschpy.pcm import PCM
+
+        force = getattr(self, "model", None) != "PCM"
+        return self._edit(dict(method="combine_items", groups=groups), new_object, name, cls=PCM, force_new=force)
+
+    # ------------------------------------------------------------------------------ DIF resolution, covariates
     def resolve_dif(self, items, covariate, new_object=False, name=None, missing_label="missing", min_responses=20):
         """
         Resolve DIF by splitting items into one copy per group of a covariate in the exogenous data: the copy
         "Item_3 [Female]" holds the responses of persons in the group Female to Item_3 and is missing for
         everyone else. Persons with no value for the covariate form a group of their own (copy
         "Item_3 [missing]", label set by missing_label), so none of their responses is lost. The other items
-        are unchanged, so they link the groups. The object is rebuilt with the same constructor settings
-        (PCM: each copy keeps its item's maximum score), so calibrations and other results are cleared.
+        are unchanged, so they link the groups. Rebuilds as drop_items() (PCM: each copy keeps its item's maximum
+        score), with new_object and name as there.
 
-        items: an item name or a list of them, all split by the same covariate. new_object and name as in
-        drop_items(). min_responses: one UserWarning names any copy with fewer responses than this (its
-        estimate is poorly determined). The splits are recorded in resolved_items (item -> covariate and
-        copies); dif_test() on the same covariate leaves the copies out, as each is answered by one group only.
+        items: an item name or a list of them, all split by the same covariate. min_responses: one UserWarning
+        names any copy with fewer responses than this (its estimate is poorly determined). The splits are
+        recorded in resolved_items (item -> covariate and copies); dif_test() on the same covariate leaves the
+        copies out, as each is answered by one group only.
 
         Returns the object edited (self, or the new object).
         """
-        items = self._as_list(items)
         ex = self._init_kwargs.get("exogenous")
         if ex is None:
-            raise ValueError("resolve_dif() needs exogenous data: pass exogenous= to the constructor.")
+            raise ValueError("resolve_dif() needs exogenous data: pass exogenous= to the constructor or use "
+                             "set_exogenous().")
         if covariate not in ex.columns:
             raise ValueError(f"resolve_dif(): {covariate!r} is not a column of the exogenous data.")
         src = self._edit_source()
-        unknown = [i for i in items if i not in src.columns]
-        if unknown:
-            raise ValueError(f"resolve_dif(): items not in the data: {unknown}.")
-        groups = ex[covariate].reindex(self._person_level(src.index))
-        groups.index = src.index
-        levels = sorted(groups.dropna().unique(), key=str)
-        if groups.isna().any():
+        items = self._resolve_names(items, src.columns, "items", "resolve_dif")
+        persons = pd.Index(self._person_level(src.index)).unique()
+        values = ex[covariate].reindex(persons)
+        levels = sorted(values.dropna().unique(), key=str)
+        if values.isna().any():
             if missing_label in [str(lv) for lv in levels]:
                 raise ValueError(
                     f"resolve_dif(): {covariate!r} already has a value {missing_label!r}, the label for persons "
                     "with no value; pass another missing_label."
                 )
-            levels = levels + [None]
-        if len(levels) < 2:
+        labels = [str(lv) for lv in levels] + ([missing_label] if values.isna().any() else [])
+        if len(labels) < 2:
             raise ValueError(f"resolve_dif(): {covariate!r} has fewer than two groups among these persons.")
-        new_cols, source_of, resolved, thin = {}, {}, {}, []
-        for col in src.columns:
-            if col not in items:
-                new_cols[col] = src[col]
-                continue
-            copies = []
-            for lv in levels:
-                label = missing_label if lv is None else lv
-                cname = f"{col} [{label}]"
-                if cname in src.columns or cname in new_cols:
-                    raise ValueError(f"resolve_dif(): the copy name {cname!r} is already an item name.")
-                mask = groups.isna() if lv is None else (groups == lv)
-                new_cols[cname] = src[col].where(mask.to_numpy())
-                source_of[cname] = col
-                copies.append(cname)
-                n = int(new_cols[cname].notna().sum())
+        groups = values.astype(object).map(lambda v: missing_label if pd.isna(v) else str(v))
+        names = [f"{c} [{lab}]" for c in items for lab in labels]
+        clash = [n for n in names if n in src.columns]
+        if clash:
+            raise ValueError(f"resolve_dif(): copy names already used by items: {clash}.")
+        g = pd.Series(self._person_level(src.index), index=src.index).map(groups)
+        thin = []
+        for c in items:
+            for lab in labels:
+                n = int(src[c].where((g == lab).to_numpy()).notna().sum())
                 if n < min_responses:
-                    thin.append(f"{cname} ({n})")
-            resolved[col] = dict(covariate=covariate, copies=copies)
-        data = pd.DataFrame(new_cols, index=src.index)
+                    thin.append(f"{c} [{lab}] ({n})")
         if thin:
             warnings.warn(
                 f"resolve_dif(): {len(thin)} item cop{'y has' if len(thin) == 1 else 'ies have'} fewer than "
                 f"{min_responses} responses, so {'its estimate is' if len(thin) == 1 else 'their estimates are'} "
                 f"poorly determined: {', '.join(thin)}.",
                 UserWarning,
-                stacklevel=3,
+                stacklevel=2,
             )
-        return self._rebuild(data, self._rebuild_kwargs(list(data.columns), source_of), new_object, name,
-                             dict(method="resolve_dif", items=items, covariate=covariate),
-                             self._carry_edits(resolved=resolved))
+        return self._edit(dict(method="resolve_dif", items=items, covariate=covariate, labels=labels,
+                               groups=groups), new_object, name)
 
-    def restore_data(self, new_object=False, name=None):
+    def set_exogenous(self, exogenous, replace=False):
         """
-        Rebuild the object from original_data, the responses it was created from, with the same constructor
-        settings: undoes drop_items(), drop_persons(), resolve_dif() (and MFRM's drop_facet_elements()). Not
-        available if the object was created with keep_original_data=False. new_object and name as in
-        drop_items(). Returns the object edited (self, or the new object).
+        Add or replace person covariates after creation: exogenous a DataFrame indexed by person. Its columns are
+        added to the exogenous data (a column of the same name is replaced); replace=True replaces the whole
+        table. Covariates affect only DIF, so the object is not rebuilt and its results are kept. Recorded in
+        self.edits.
         """
-        orig = self.__dict__.get("original_data")
-        if orig is None:
-            raise ValueError(
-                "restore_data(): the original data were not kept (keep_original_data=False when the object was "
-                "created)."
+        if not isinstance(exogenous, pd.DataFrame):
+            raise ValueError("set_exogenous(): exogenous must be a pandas DataFrame indexed by person.")
+        self._ensure_original()
+        cur = self._init_kwargs.get("exogenous")
+        if replace or cur is None:
+            table = exogenous.copy()
+        else:
+            idx = cur.index.union(exogenous.index, sort=False)
+            table = cur.reindex(idx)
+            for c in exogenous.columns:
+                table[c] = exogenous[c].reindex(idx)
+        self._init_kwargs["exogenous"] = table
+        persons = pd.Index(self.person_names)
+        self.exogenous = table.reindex(persons)
+        self.no_exogenous_persons = persons[~persons.isin(table.index)]
+        self.exogenous_only_persons = table.index[~table.index.isin(persons)]
+        if len(self.no_exogenous_persons):
+            warnings.warn(
+                f"{len(self.no_exogenous_persons)} person(s) in the response data have no record in the exogenous "
+                "data (see no_exogenous_persons).",
+                UserWarning,
+                stacklevel=2,
             )
-        kwargs = self._rebuild_kwargs(list(orig.columns), {})
-        kwargs.update(self._restore_kwargs())
+        self.edits = list(getattr(self, "edits", [])) + [dict(method="set_exogenous", table=table)]
 
-        def carry(target):
-            target.dropped_items, target.dropped_persons, target.resolved_items = [], [], {}
+    # ------------------------------------------------------------------------------ undo
+    def undo_edits(self, edits=1, new_object=False, name=None):
+        """
+        Undo edits: an integer n undoes the last n, a list of positions in self.edits undoes those, 'all' undoes
+        every edit (back to the data the object was created from). The object is rebuilt from original_data with
+        the remaining edits (needs keep_original_data=True). new_object and name as in drop_items().
 
-        return self._rebuild(orig.copy(), kwargs, new_object, name, dict(method="restore_data"), carry)
+        Returns the object edited (self, or the new object).
+        """
+        hist = list(getattr(self, "edits", []))
+        if edits == "all":
+            keep = []
+        elif isinstance(edits, (int, np.integer)):
+            if not 1 <= edits <= len(hist):
+                raise ValueError(f"undo_edits(): there are {len(hist)} edits to undo.")
+            keep = hist[: len(hist) - int(edits)]
+        else:
+            pos = set(self._as_list(edits))
+            bad = [p for p in pos if not (isinstance(p, (int, np.integer)) and 0 <= p < len(hist))]
+            if bad:
+                raise ValueError(f"undo_edits(): positions not in self.edits: {bad}.")
+            keep = [e for i, e in enumerate(hist) if i not in pos]
+        return self._edit(dict(method="undo_edits", undone=edits), new_object, name, edits=keep)
 
-    def _restore_kwargs(self):
-        return {}
+    def _undo_from(self, kind_key, names, method, new_object, name, what, init_drop_ok=False):
+        hist = list(getattr(self, "edits", []))
+        names = list(names)
+        found = set()
+        keep = []
+        for e in hist:
+            if e.get("kind", e["method"]) == kind_key[0]:
+                rest = [x for x in e[kind_key[1]] if x not in names]
+                found |= set(e[kind_key[1]]) - set(rest)
+                if rest:
+                    keep.append(dict(e, **{kind_key[1]: rest}))
+                continue
+            keep.append(e)
+        init_drop = list(self.__dict__.get("_init_drop_names", []))
+        if init_drop_ok:
+            found |= set(init_drop) & set(names)
+            init_drop = [r for r in init_drop if r not in names]
+        not_found = [n for n in names if n not in found]
+        if not_found:
+            raise ValueError(f"{method}(): {what} not removed by an edit: {not_found}.")
+        return self._edit(dict(method=method, **{kind_key[1]: names}), new_object, name, edits=keep,
+                          init_drop=init_drop)
+
+    def undo_drop_items(self, items, new_object=False, name=None):
+        """
+        Bring back items removed by drop_items() (a name or a list), keeping the other edits. Rebuilds from
+        original_data (needs keep_original_data=True); new_object and name as in drop_items().
+
+        Returns the object edited (self, or the new object).
+        """
+        return self._undo_from(("drop_items", "items"), self._as_list(items), "undo_drop_items", new_object, name,
+                               "items")
+
+    def undo_drop_persons(self, persons, new_object=False, name=None):
+        """
+        Bring back persons removed by drop_persons() (a name or a list), keeping the other edits. Rebuilds as
+        undo_drop_items().
+
+        Returns the object edited (self, or the new object).
+        """
+        return self._undo_from(("drop_persons", "persons"), self._as_list(persons), "undo_drop_persons", new_object,
+                               name, "persons")
+
+    def undo_delete_responses(self, cells, new_object=False, name=None):
+        """
+        Restore responses deleted by delete_responses(): a cell, a list of cells or a boolean DataFrame, as there.
+        Rebuilds as undo_drop_items().
+
+        Returns the object edited (self, or the new object).
+        """
+        if isinstance(cells, pd.DataFrame):
+            multi = isinstance(cells.index, pd.MultiIndex)
+            rows, cols = np.nonzero(cells.fillna(False).astype(bool).to_numpy())
+            cells = [(*(cells.index[r] if multi else (cells.index[r],)), cells.columns[c]) for r, c in zip(rows, cols)]
+        cells = [tuple(cells)] if isinstance(cells, tuple) else [tuple(c) for c in cells]
+        return self._undo_from(("delete_responses", "cells"), cells, "undo_delete_responses", new_object, name,
+                               "cells")
 
     def std_residuals_hist(
         self,

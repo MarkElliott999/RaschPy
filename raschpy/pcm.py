@@ -25,15 +25,6 @@ class _ResolvedScaleGroups(dict):
 
 class PCM(Rasch):
 
-    def _rebuild_kwargs(self, columns, source_of):
-        """Constructor arguments for a rebuild on these columns: each column keeps its item's maximum score (a
-        resolve_dif() copy its source item's), from every item the object has had."""
-        allm = dict(self.__dict__.get("_all_max_scores", {}))
-        allm.update({k: int(v) for k, v in self.max_score_vector.items()})
-        self._all_max_scores = allm
-        vector = [int(allm[c if c in allm else source_of[c]]) for c in columns]
-        return dict(self._init_kwargs, max_score_vector=vector)
-
     def __init__(
         self,
         responses,
@@ -83,9 +74,10 @@ class PCM(Rasch):
             no_exogenous_persons attributes, rather than raising.
 
         keep_original_data : bool, default True
-            If True, keeps a copy of the responses as passed in original_data, so that restore_data() can
-            undo drop_items(), drop_persons() and resolve_dif(), and a replay script (save(script=True))
-            starts from them. False keeps no copy, for very large data.
+            If True, keeps a copy of the responses as passed in original_data: every edit (drop_items(),
+            rescore(), renames, ...) is recorded in self.edits and applied to it, so that undo_edits() and the
+            other undo methods can undo them exactly, and a replay script (save(script=True)) starts from them.
+            False keeps no copy, for very large data: edits then apply to the current data and cannot be undone.
 
         Attributes set
         --------------
@@ -124,7 +116,6 @@ class PCM(Rasch):
         self._init_kwargs = dict(extreme_persons=extreme_persons, no_of_classes=no_of_classes, validate=validate,
                                  exogenous=exogenous)
         self._store_original(responses, keep_original_data)
-        self.dropped_items, self.dropped_persons, self.resolved_items = [], [], {}
 
         # Sim-aware instantiation: store sim attributes in self.generating namespace
         from raschpy.simulation.pcm_sim import PCM_Sim

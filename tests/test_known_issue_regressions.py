@@ -658,8 +658,7 @@ def test_mfrm_drop_facet_elements_method_and_alias():
         m.drop_raters("thin")
     assert list(m.facet_names) == ["Alice", "Rater_2", "Rater_3", "Rater_4"]
     assert not hasattr(m, "facet_effects_global") and m.max_score == 3
-    with pytest.warns(UserWarning, match="removed"):
-        m.drop_facet_elements(["Alice"])
+    m.drop_facet_elements(["Alice"])  # by name: no announcement (a rule-based drop names what it removed)
     assert m.dropped_raters == ["Rater_5", "Alice"]
     m.calibrate(model="global")
     assert len(m.facet_effects_global) == 3

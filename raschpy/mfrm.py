@@ -628,9 +628,10 @@ class MFRM(Rasch):
             fell to a few percent.
 
         keep_original_data : bool, default True
-            If True, keeps a copy of the responses as passed in original_data, so that restore_data() can
-            undo drop_items(), drop_persons() and resolve_dif(), and a replay script (save(script=True))
-            starts from them. False keeps no copy, for very large data.
+            If True, keeps a copy of the responses as passed in original_data: every edit (drop_items(),
+            rescore(), renames, ...) is recorded in self.edits and applied to it, so that undo_edits() and the
+            other undo methods can undo them exactly, and a replay script (save(script=True)) starts from them.
+            False keeps no copy, for very large data: edits then apply to the current data and cannot be undone.
 
         Attributes set
         --------------
@@ -685,8 +686,6 @@ class MFRM(Rasch):
         # verbatim from the sim object below -- see recovery_stats()).
         self.model = "MFRM"
         self._store_original(responses, keep_original_data)
-        self._init_drop = drop_facet_elements
-        self.dropped_items, self.dropped_persons, self.resolved_items = [], [], {}
 
         # Constructor settings, reused by drop_facet_elements() to rebuild.
         self._init_kwargs = dict(
@@ -792,6 +791,7 @@ class MFRM(Rasch):
             # internal (bootstrap resamples): keep the facet element set fixed
             empty = []
         requested = [fe for fe in requested if fe not in empty]
+        self._init_drop_names = list(requested)  # removed by the constructor's drop_facet_elements (undoable)
         dropped = empty + requested
         if dropped:
             responses = responses[~responses.index.get_level_values(0).isin(dropped)]
@@ -953,6 +953,7 @@ class MFRM(Rasch):
         setattr(self, f"dropped_{self.facets}", self.dropped_facet_elements)
         if self.facets != "facet_elements":
             setattr(self, f"drop_{self.facets}", self.drop_facet_elements)
+            setattr(self, f"undo_drop_{self.facets}", self.undo_drop_facet_elements)
 
         # Anchor facet_element tracking per model
         for model in self._MODELS:
@@ -1049,31 +1050,23 @@ class MFRM(Rasch):
         facet = "rater" if facet is None else facet
         return facet_plural if facet_plural is not None else facet + "s"
 
-    def _rebuild_kwargs(self, columns, source_of):
-        """Constructor arguments for a rebuild (drop_items(), drop_persons(), resolve_dif(), restore_data())."""
-        return dict(self._init_kwargs, max_score=self.max_score, drop_facet_elements=None)
-
-    def _restore_kwargs(self):
-        # restore_data(): the facet elements dropped by the constructor stay dropped, as when it was created
-        return dict(drop_facet_elements=self.__dict__.get("_init_drop"))
-
     def drop_facet_elements(self, which, new_object=False, name=None):
         """
         Remove facet elements (e.g. raters) from the data, e.g. after the warning on creation about facet
         elements that rated very few persons, or to exclude a facet element whose rating behaviour is erratic.
         Aliased as drop_{facet_plural}() (e.g. drop_raters()).
 
-        The object is rebuilt from its current data with the same constructor settings, so calibrations and
-        other results are cleared (one UserWarning if there were any); self.generating (for objects created
-        from a simulation) and renamed facet elements and persons are kept. Persons left with no responses are
-        removed as invalid, as on creation.
+        The object is rebuilt from its data with the same constructor settings and the edit history, so
+        calibrations and other results are cleared (one UserWarning if there were any); self.generating (for
+        objects created from a simulation) is kept. Persons left with no responses are removed as invalid, as on
+        creation. Undone by undo_drop_facet_elements().
 
         Parameters
         ----------
-        which : 'thin', 'extreme' or list
-            'thin' removes facet elements that rated fewer than min_persons
-            persons; 'extreme' removes those that used only the lowest or
-            only the highest score category; a list removes the named ones.
+        which : 'thin', 'extreme', list or boolean Series
+            'thin' removes facet elements that rated fewer than min_persons persons; 'extreme' removes those that
+            used only the lowest or only the highest score category; a list removes the named ones; a boolean
+            Series indexed by facet element removes those marked True.
         new_object : bool, default False
             False: this object is rebuilt, as for cleaning the data before analysis. True, on a calibrated
             object: the edited data go to a new object, stored in self.derived under name with .parent,
@@ -1089,26 +1082,33 @@ class MFRM(Rasch):
 
         Returns the object edited (self, or the new object).
         """
-        if isinstance(which, str) and which not in ("thin", "extreme"):
-            raise ValueError(
-                f"which must be 'thin', 'extreme' or a list of {self.facet_label_eg} names."
-            )
-        if not isinstance(which, str):
-            which = list(which)
-            unknown = [fe for fe in which if fe not in self.facet_names]
-            if unknown:
-                raise ValueError(f"Names not in the data: {unknown}.")
-        src = self._edit_source()
-        kwargs = dict(self._rebuild_kwargs(list(src.columns), {}), drop_facet_elements=which)
-        previously_dropped = list(self.dropped_facet_elements)
-        edits = self._carry_edits()
+        current = list(self.facet_names)
+        if isinstance(which, str):
+            if which not in ("thin", "extreme"):
+                raise ValueError(f"which must be 'thin', 'extreme' or a list of {self.facet_label_eg} names.")
+            pool = self.thin_facet_elements if which == "thin" else self.extreme_facet_elements
+            names = [fe for fe in pool if fe in set(current)]
+            if not names:
+                warnings.warn(f"drop_facet_elements({which!r}): no {self.facets_label} to remove.", UserWarning,
+                              stacklevel=2)
+                return self
+            # a rule: say which were removed
+            warnings.warn(f"{self._facet_n(len(names))} removed ({which!r}): {names}.", UserWarning, stacklevel=2)
+        else:
+            names = self._resolve_names(which, current, f"{self.facets_label}", "drop_facet_elements")
+        return self._edit(dict(method="drop_facet_elements", names=names), new_object, name)
 
-        def carry(target):
-            edits(target)
-            target.dropped_facet_elements = previously_dropped + target.dropped_facet_elements
-            setattr(target, f"dropped_{target.facets}", target.dropped_facet_elements)
+    def undo_drop_facet_elements(self, which, new_object=False, name=None):
+        """
+        Bring back facet elements removed by drop_facet_elements() or by the constructor's drop_facet_elements
+        argument (a name or a list), keeping the other edits. Facet elements with no responses cannot be brought
+        back. Rebuilds from original_data (needs keep_original_data=True); new_object and name as in
+        drop_facet_elements(). Aliased as undo_drop_{facet_plural}() (e.g. undo_drop_raters()).
 
-        return self._rebuild(src, kwargs, new_object, name, dict(method="drop_facet_elements", which=which), carry)
+        Returns the object edited (self, or the new object).
+        """
+        return self._undo_from(("drop_facet_elements", "names"), self._as_list(which), "undo_drop_facet_elements",
+                               new_object, name, self.facets_label, init_drop_ok=True)
 
     def rename_facet_element(self, old, new):
         """
@@ -1151,8 +1151,7 @@ class MFRM(Rasch):
                 stacklevel=2,
             )
         else:
-            new_names = [new if r == old else r for r in self.facet_names]
-            self.rename_facet_elements_all(new_names)
+            self._edit(dict(method="rename_facet_element", kind="rename_facet_elements", mapping={old: new}))
 
     def rename_facet_elements_all(self, new_names):
         """
@@ -1187,86 +1186,8 @@ class MFRM(Rasch):
                 stacklevel=2,
             )
         else:
-            df_dict = {
-                new: self.responses.xs(old)
-                for old, new in zip(self.facet_names, new_names)
-            }
-            self.responses = pd.concat(df_dict.values(), keys=df_dict.keys())
-            mapping = dict(zip(self.facet_names, new_names))
-            self.extreme_persons = self.extreme_persons.rename(index=mapping, level=0)
-            self.facet_names = self.responses.index.get_level_values(0).unique()
-            self.rater_names = self.facet_names  # keep alias in sync
-            setattr(self, f"{self.facet}_names", self.facet_names)
-            setattr(self, self.facets, self.facet_names)
-
-    def rename_person(self, old, new):
-        """
-        Rename a single person in the responses.
-
-        Validates the rename and updates the level-1 (Person) index.
-        Prints a message rather than raising if validation fails.
-
-        Parameters
-        ----------
-        old : str
-            Current person name.
-        new : str
-            Desired new person name.
-        """
-
-        if old == new:
-            warnings.warn(
-                "New person name is the same as the old person name.",
-                UserWarning,
-                stacklevel=2,
-            )
-        elif new in self.person_names:
-            warnings.warn(
-                "New person name is a duplicate of an existing person name.",
-                UserWarning,
-                stacklevel=2,
-            )
-        if old not in self.person_names:
-            warnings.warn(
-                f"Old person name {old!r} not found in data.", UserWarning, stacklevel=2
-            )
-        elif not isinstance(new, str):
-            warnings.warn("Person names must be strings.", UserWarning, stacklevel=2)
-        else:
-            self.responses = self.responses.rename(index={old: new}, level=1)
-            self.person_names = self.responses.index.get_level_values(1).unique()
-
-    def rename_persons_all(self, new_names):
-        """
-        Rename all persons at once.
-
-        Validates the new name list and rebuilds the level-1 (Person) index.
-
-        Parameters
-        ----------
-        new_names : list of str
-            New person names in the same order as self.person_names.
-        """
-
-        if len(new_names) != len(set(new_names)):
-            warnings.warn(
-                "List of new person names contains duplicates.",
-                UserWarning,
-                stacklevel=2,
-            )
-        elif len(new_names) != self.no_of_persons:
-            warnings.warn(
-                f"Incorrect number of person names: {len(new_names)} provided, "
-                f"{self.no_of_persons} persons in data.",
-                UserWarning,
-                stacklevel=2,
-            )
-        elif not all(isinstance(n, str) for n in new_names):
-            warnings.warn("Person names must be strings.", UserWarning, stacklevel=2)
-        else:
-            rename_map = dict(zip(self.person_names, new_names))
-            self.responses = self.responses.rename(index=rename_map, level=1)
-            self.person_names = self.responses.index.get_level_values(1).unique()
+            self._edit(dict(method="rename_facet_elements_all", kind="rename_facet_elements",
+                            mapping=dict(zip(self.facet_names, new_names))))
 
     # ------------------------------------------------------------------
     # Scalar probability functions (used in plots)

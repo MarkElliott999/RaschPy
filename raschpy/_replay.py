@@ -319,7 +319,10 @@ def build(obj, path, full=False):
     return str(script)
 
 
-_EDITS = {"drop_items", "drop_persons", "drop_facet_elements", "resolve_dif", "restore_data"}
+_EDITS = {"drop_items", "drop_persons", "drop_facet_elements", "resolve_dif", "delete_responses", "reverse_score",
+          "rescore", "collapse_categories", "combine_items", "undo_edits", "undo_drop_items", "undo_drop_persons",
+          "undo_drop_facet_elements", "undo_delete_responses", "rename_item", "rename_items_all", "rename_person",
+          "rename_persons_all", "rename_facet_element", "rename_facet_elements_all"}
 
 
 def _uses_own_data(o):
@@ -342,7 +345,7 @@ def _own_data_records(o):
         )
     data = o._edit_source()
     args = {"responses": data}
-    args.update(o._rebuild_kwargs(list(data.columns), {}))
+    args.update(o._state_kwargs(o._state_now(), type(o)))
     args["keep_original_data"] = False
     first = dict(calls[0], args=args, added=[])
     return [first] + list(calls[last + 1:])
