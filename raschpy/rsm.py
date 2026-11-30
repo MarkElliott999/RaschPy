@@ -1796,6 +1796,15 @@ class RSM(Rasch):
         """fix_anchors=True with 'cp-full-rcl' or 'cpat-rcl' estimates (see Rasch._fit_fixed_anchor_rcl)."""
         return getattr(self, "estimation", None) in ("cp-full-rcl", "cpat-rcl")
 
+    def _rcl_anchor_default(self):
+        """fix_anchors=None: the composite fit with the anchors fixed where available, the translation when a score
+        category is unused (an explicit fix_anchors=True then raises; see _rcl_anchor_regularisation)."""
+        if not self._rcl_anchor_ok():
+            return False
+        X = np.array(self.responses, dtype=np.float64)[None]
+        cat_counts = _rcl.category_counts(X, int(self.max_score))
+        return not (_rcl.empty_widths(cat_counts, int(self.max_score)) or _rcl.empty_categories(cat_counts))
+
     def _rcl_anchor_regularisation(self, names, Ks, X):
         """The penalty matrix, smoothing constants and pattern set of the object's 'cp-full-rcl' / 'cpat-rcl' fit,
         in the stacked uncentred thresholds, for the fit with the anchors fixed: the smoothing constants
@@ -2084,8 +2093,8 @@ class RSM(Rasch):
             overwrite_anchors (with 'all', none are, and anchor_items is the
             translation). Anchor selection (selection_method) runs first, on
             the CML estimates without anchors. If False, anchor_items is the
-            translation (calibrated + translation constant). None (default):
-            True for CML estimates (calibrate(estimation='cml')), else
+            translation (calibrated + translation constant). None (default): True for CML
+            estimates and for the composite fits below where available, else
             False; True with other estimation methods raises a ValueError.
             With 'cp-full-rcl' or 'cpat-rcl' estimates, fix_anchors=True instead holds the anchors fixed
             in the object's pairwise conditional (composite) likelihood fit,

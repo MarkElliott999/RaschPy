@@ -62,13 +62,27 @@ def test_fixed_anchors_reproduce_a_shift(kind, K, estimation, kw, miss):
     assert m.anchor_summary["Anchors fixed (RCL)"] == 5
 
 
-def test_default_stays_the_translation():
-    m = _model("pcm", _data(3))
+@pytest.mark.parametrize("kind, K", [("slm", 1), ("rsm", 3), ("pcm", 3)])
+def test_default_fixes_the_anchors(kind, K):
+    m = _model(kind, _data(K))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         m.calibrate()
     _anchor(m, m.items.iloc[:5] + 0.4)
-    assert m.anchor_rcl is None and m.anchor_cml is None
+    assert m.anchor_rcl is not None and m.anchor_cml is None
+    _anchor(m, m.items.iloc[:5] + 0.4, fix_anchors=False)
+    assert m.anchor_rcl is None
+
+
+def test_rsm_unused_category_defaults_to_the_translation():
+    df = _data(3)
+    df = df.where(df != 2, 1)
+    m = rp.RSM(df, max_score=3, validate=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        m.calibrate()
+    _anchor(m, m.items.iloc[:5])
+    assert m.anchor_rcl is None
 
 
 def test_pair_estimates_refuse_fix_anchors():

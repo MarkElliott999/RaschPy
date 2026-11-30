@@ -3307,12 +3307,18 @@ class Rasch:
         held fixed in it (_fit_fixed_anchor_rcl). Subclasses that support it override."""
         return False
 
+    def _rcl_anchor_default(self):
+        """fix_anchors=None: True when the anchors can be held fixed in the composite fit (_rcl_anchor_ok and
+        nothing in the data prevents it; RSM overrides)."""
+        return self._rcl_anchor_ok()
+
     def _resolve_fix_anchors(self, fix_anchors):
-        """calibrate_anchor(fix_anchors=): None means True for CML estimates, else False; True needs CML or a
-        pairwise conditional (composite) likelihood fit (_rcl_anchor_ok)."""
+        """calibrate_anchor(fix_anchors=): None means True for CML estimates and pairwise conditional (composite)
+        likelihood estimates where the anchors can be held fixed in that fit (_rcl_anchor_default), else False;
+        True needs CML or a composite fit (_rcl_anchor_ok)."""
         cml = getattr(self, "estimation", None) == "cml"
         if fix_anchors is None:
-            return cml
+            return cml or self._rcl_anchor_default()
         if fix_anchors and not (cml or self._rcl_anchor_ok()):
             raise ValueError(
                 f"fix_anchors=True needs CML or pairwise conditional likelihood estimates (calibrate(estimation="
@@ -4028,7 +4034,7 @@ class Rasch:
         return np.where(contributes, codes, -1)
 
     def local_dependence_gamma(
-        self, alpha=0.05, p_method="permutation", samples=1000, seed=None
+        self, alpha=0.05, p_method="permutation", samples=1000, seed=None, correction="bh"
     ):
         """
         Partial gamma tests of local dependence for every ordered item pair (Kreiner & Christensen, 2004):
@@ -4049,7 +4055,7 @@ class Rasch:
         Parameters
         ----------
         alpha : float, default 0.05
-            Significance level for the Flagged column (on the BH-adjusted p-values).
+            Significance level for the Flagged column (on the adjusted p-values; see correction).
         p_method : {'permutation', 'monte-carlo'}, default 'permutation'
             Within each stratum, item i's responses are exchangeable under the model, so the test
             refers gamma's numerator S = C - D (concordant minus discordant pairs) to its distribution
@@ -4066,20 +4072,25 @@ class Rasch:
             Permutations (p_method='monte-carlo').
         seed : int or None, default None
             Seed for the permutations (p_method='monte-carlo'); None draws fresh entropy.
+        correction : {'bh', 'bonferroni', None}, default 'bh'
+            Multiple-comparison correction over all ordered pairs: Benjamini-Hochberg (column p (BH)),
+            Bonferroni (p (Bonferroni)), or none (no adjusted column; Flagged on p).
 
         Returns
         -------
         pandas.DataFrame
             Also stored as local_dependence_gamma_table: one row per ordered pair -- Item (the item
             whose rest score is conditioned on), Paired item, Gamma, z (from p_method; for
-            'monte-carlo', the 'permutation' z), p, p (BH) (Benjamini-Hochberg over all ordered pairs),
-            Flagged -- sorted by Gamma, largest first. local_dependence_gamma_info records p_method,
-            samples and seed.
+            'monte-carlo', the 'permutation' z), p, the adjusted p-value (p (BH) or p (Bonferroni), over all
+            ordered pairs; none with correction=None), Flagged -- sorted by Gamma, largest first.
+            local_dependence_gamma_info records p_method, samples, seed and correction.
         """
         from raschpy import _esf
 
         if p_method not in ("permutation", "monte-carlo"):
             raise ValueError("p_method must be 'permutation' or 'monte-carlo'.")
+        if correction not in ("bh", "bonferroni", None):
+            raise ValueError("correction must be 'bh', 'bonferroni', or None")
         rng = np.random.default_rng(seed)
         names = list(self.item_names)
         X = np.array(self.responses.loc[:, names], dtype=np.float64)
@@ -4147,16 +4158,22 @@ class Rasch:
                     p = (1 + exceed) / (1 + samples)
                 rows.append((names[i], names[j], g, z, p))
         tab = pd.DataFrame(rows, columns=["Item", "Paired item", "Gamma", "z", "p"])
-        tab["p (BH)"] = self._bh_correction(tab["p"].fillna(1.0)).where(
-            tab["p"].notna()
-        )
-        tab["Flagged"] = tab["p (BH)"] <= alpha
+        if correction == "bh":
+            tab["p (BH)"] = self._bh_correction(tab["p"].fillna(1.0)).where(tab["p"].notna())
+            adjusted = tab["p (BH)"]
+        elif correction == "bonferroni":
+            tab["p (Bonferroni)"] = (tab["p"] * tab["p"].notna().sum()).clip(upper=1.0)
+            adjusted = tab["p (Bonferroni)"]
+        else:
+            adjusted = tab["p"]
+        tab["Flagged"] = adjusted <= alpha
         tab = tab.sort_values("Gamma", ascending=False, ignore_index=True)
         self.local_dependence_gamma_table = tab
         self.local_dependence_gamma_info = dict(
             p_method=p_method,
             samples=samples if p_method == "monte-carlo" else None,
             seed=seed,
+            correction=correction,
         )
         return tab
 
@@ -4481,7 +4498,8 @@ class Rasch:
                 dim,
                 "Item pairs with local dependence",
                 flagged,
-                details=f"of {len(ld)} ordered pairs; partial gamma, BH p <= {alpha}; "
+                details=f"of {len(ld)} ordered pairs; partial gamma, "
+                f"{dict(bh='BH ', bonferroni='Bonferroni ').get(info.get('correction', 'bh'), '')}p <= {alpha}; "
                 f"p_method={info.get('p_method')}",
             )
         else:

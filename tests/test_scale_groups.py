@@ -697,8 +697,8 @@ def test_calibrate_anchor_translation_and_recalibration_keep_groups():
     a = pd.Series([0.2, -0.1, 0.4], index=["Q1", "Q4", "Q7"])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        m.calibrate_anchor(a, plot=False, selection_method="none", min_anchors=2, calibrate=True)
-    assert m.scale_groups == {"A": ["Q1", "Q2", "Q3"]} and m.anchor_cml is None
+        m.calibrate_anchor(a, plot=False, selection_method="none", min_anchors=2, calibrate=True, fix_anchors=False)
+    assert m.scale_groups == {"A": ["Q1", "Q2", "Q3"]} and m.anchor_cml is None and m.anchor_rcl is None
     shift = (m.anchor_items - m.items).drop(a.index).to_numpy(float)  # anchors keep their values (overwrite 'none')
     np.testing.assert_allclose(shift, shift[0])
     np.testing.assert_allclose(m.anchor_items[a.index].to_numpy(float), a.to_numpy(float))

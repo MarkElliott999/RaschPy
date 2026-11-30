@@ -2438,8 +2438,9 @@ class PCM(Rasch):
             and anchor_items is the translation). Anchor selection
             (selection_method) runs first, on the CML estimates without
             anchors. If False, anchor_items is the translation (calibrated +
-            translation constant). None (default): True for CML estimates
-            (calibrate(estimation='cml')), else False; True with other
+            translation constant). None (default): True for CML
+            estimates and for the composite fits below where available, else
+            False; True with other
             estimation methods raises a ValueError.
             With 'cp-full-rcl' or 'cpat-rcl' estimates, fix_anchors=True instead holds the anchors fixed
             in the object's pairwise conditional (composite) likelihood fit,

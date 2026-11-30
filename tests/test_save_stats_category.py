@@ -66,3 +66,19 @@ def test_save_stats_grouped_pcm(tmp_path):
     sheets = pd.read_excel(tmp_path / "g.xlsx", sheet_name=None)
     cat = sheets["Category statistics"]
     assert list(cat["Scale group"].dropna()) == ["A", "Q4", "Q5", "Q6"]
+
+
+@pytest.mark.parametrize("correction, col", [("bh", "p (BH)"), ("bonferroni", "p (Bonferroni)"), (None, None)])
+def test_local_dependence_gamma_correction(correction, col):
+    m = rp.PCM(_poly(), max_score_vector=[3] * 6)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        m.calibrate()
+        t = m.local_dependence_gamma(correction=correction)
+    adj = t["p"] if col is None else t[col]
+    if col == "p (Bonferroni)":
+        np.testing.assert_allclose(adj, np.minimum(t["p"] * len(t), 1.0))
+    assert ((adj <= 0.05) == t["Flagged"]).all()
+    assert m.local_dependence_gamma_info["correction"] == correction
+    if col is None:
+        assert "p (BH)" not in t and "p (Bonferroni)" not in t
