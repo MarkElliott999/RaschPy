@@ -722,6 +722,42 @@ pcm.save('my_pcm.rpyz', script=True)   # also writes my_pcm.py (and my_pcm_input
 pcm = load('my_pcm.rpyz')
 ```
 
+### Editing data
+
+Data edits are methods, so they are recorded (and repeated by a replay script) and can be undone. Before analysis they edit the object in place; after calibration, `new_object=True` keeps the calibrated object and stores the edited one in `derived`.
+
+```python
+pcm.drop_items(['Item_7'])                            # cleaning before analysis
+pcm.reverse_score(['Item_2', 'Item_9'])               # reverse-keyed items
+pcm.collapse_categories('Item_4', (1, 2))             # merge categories 1 and 2
+pcm.delete_responses([('Person_12', 'Item_3')])       # one response set to missing
+pcm.calibrate()
+
+pcm2 = pcm.resolve_dif('Item_5', 'Gender', new_object=True)   # split an item with DIF; pcm keeps its results
+pcm.undo_drop_items('Item_7')                         # anything deleted can be brought back
+pcm.undo_edits('all')                                 # or every edit undone
+```
+
+### Local dependence within item sets
+
+`superitem_test()` tests sets of items defined in advance, such as items sharing a stimulus, against the Rasch model itself: under local independence the sum of a set's scores is exactly a partial credit item, whose thresholds follow from the items' estimates. Dependence compresses the thresholds of the summed item; the slope of its estimated on its theoretical thresholds is tested by parametric bootstrap, with sandwich intervals. Small dependence spread over many pairs of items, which no single pair shows, adds up in the sum.
+
+```python
+pcm.superitem_test({'Passage_1': ['Item_1', 'Item_2', 'Item_3'], 'Passage_2': ['Item_4', 'Item_5', 'Item_6']})
+print(pcm.superitem_table)       # slope and range ratio, intervals, p-values, Flagged
+pcm.superitem_plot()
+
+pcm.dif_test(split='score', split_prop=1/3)          # DIF between the top and bottom thirds
+pcm.dif_difference_plot(highlight=['Item_1', 'Item_2', 'Item_3'])   # its shape shows the kind of dependence
+```
+
+### Category diagnostics
+
+```python
+pcm.category_measures_df()   # mean location of each category's users, observed and expected
+pcm.threshold_stats_df()     # includes the increase in mean measure across each threshold, observed v expected
+```
+
 ## Usage and citation
 _RaschPy_ is provided as freeware under an Apache 2.0 Licence (see LICENSE file in this repository for details). Users are free to use or modify the code for their own purposes, but should cite using the following format:
 
