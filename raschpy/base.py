@@ -5547,6 +5547,56 @@ class Rasch:
         return dict(lr=res["statistic"], df=res["df"], p=res["p"], h0=h0,
                     converged=bool(h0["converged"] and f1["converged"]))
 
+    @staticmethod
+    def _conditional_dif_item(pooled, focal_idx, item, free):
+        """
+        dif_test()'s per-item likelihood ratio test for CML estimates: a conditional likelihood ratio between
+        nested CML fits to the combined reference and focal data (pooled, calibrated with estimation='cml'), with
+        the focal persons' responses to the tested item and to the items in free moved to added columns. H0: the
+        pooled fit with a focal location shift on each item in free (the items the anchor selection left out, so
+        that, as for the Wald test, the groups are linked through the anchors); H1 adds a focal location shift on
+        item, its threshold shape shared. Both fits carry the pooled fit's ridge on the shared parameters, the
+        shifts unpenalised. LR = 2 (ll_1 - ll_0), the conditional log-likelihoods unpenalised, on chi-square(1).
+        Returns (LR, p, converged).
+        """
+        from raschpy import _esf
+
+        names = list(pooled.item_names)
+        Ks = [int(k) for k in pooled._cml_max_scores(names)]
+        b0 = np.concatenate(pooled._cml_threshold_list(names)).astype(float)
+        A0 = pooled._cml_design(len(b0))
+        X = np.array(pooled.responses.loc[:, names], dtype=np.float64)
+        foc = pooled.responses.index.isin(focal_idx)
+        idx = [names.index(item)] + [names.index(c) for c in free if c in names and c != item]
+        off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
+        Xa = np.hstack([X, np.full((len(X), len(idx)), np.nan)])
+        Xa[np.ix_(foc, np.arange(X.shape[1], X.shape[1] + len(idx)))] = X[np.ix_(foc, idx)]
+        Xa[np.ix_(foc, idx)] = np.nan
+        rows = np.concatenate([np.arange(off[i], off[i + 1]) for i in idx])
+        A0a, b0a = np.vstack([A0, A0[rows]]), np.concatenate([b0, b0[rows]])
+        Ka = Ks + [Ks[i] for i in idx]
+        p0, n = A0.shape[0], len(rows)
+        S = np.zeros((p0 + n, len(idx)))  # a location shift per added item
+        start = p0
+        for j, i in enumerate(idx):
+            S[start : start + Ks[i], j] = 1.0
+            start += Ks[i]
+        A_h0 = np.hstack([A0a, S[:, 1:]])
+        A_h1 = np.hstack([A_h0, S[:, :1]])
+        Pb = getattr(pooled, "_cml_Pb", None)
+        Q0 = Q1 = None
+        if Pb is not None:
+            q = A0.T @ Pb @ A0
+            Q0 = np.zeros((A_h0.shape[1],) * 2)
+            Q0[: q.shape[0], : q.shape[0]] = q
+            Q1 = np.zeros((A_h1.shape[1],) * 2)
+            Q1[: q.shape[0], : q.shape[0]] = q
+        solver = getattr(pooled, "_cml_solver", None)
+        f0 = _esf.fit_cml(Xa, A_h0, b0a, Ka, solver=solver, penalty=Q0)
+        f1 = _esf.fit_cml(Xa, A_h1, f0["b"], Ka, solver=solver, penalty=Q1)
+        LR = max(0.0, 2.0 * (f1["ll"] - f0["ll"]))
+        return LR, float(chi2_dist.sf(LR, 1)), bool(f0["converged"] and f1["converged"])
+
     def _omnibus_h1_log_likelihood(self, group, pooled, persons, common_items):
         """
         A group model's log-likelihood at the pooled (combined-group)

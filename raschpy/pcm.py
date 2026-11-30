@@ -5420,8 +5420,11 @@ class PCM(Rasch):
             The existing 'Flagged' column in dif_table always reflects the
             Wald test; 'Flagged_LR' is added when test is 'lr' or 'both'.
             Does not affect threshold_dif_table.
-            Except with estimation='cp-full-rcl' or 'cpat-rcl', test='lr'/'both'
-            is mildly liberal; test='wald' (the default) is preferred.
+            With PAIR estimates, test='lr'/'both' is mildly liberal;
+            test='wald' (the default) is preferred. With CML estimates, the
+            per-item test is a conditional likelihood ratio between nested
+            CML fits of the combined reference and focal persons, linked
+            through the anchors as below, on chi-square(1).
             With estimation='cp-full-rcl' or 'cpat-rcl', the per-item and
             omnibus LR tests are instead composite likelihood ratios between
             nested fits of the pairwise conditional likelihood, which
@@ -5736,7 +5739,10 @@ class PCM(Rasch):
 
         composite = getattr(self, "estimation", None) in ("cp-full-rcl", "cpat-rcl")
         cpat = getattr(self, "estimation", None) == "cpat-rcl"
-        needs_ll = (test in ("lr", "both") or omnibus) and not composite
+        cml = getattr(self, "estimation", None) == "cml"
+        # person locations only for the joint likelihood ratio tests ('pair' estimates; CML's omnibus and per-item
+        # tests are conditional, the composite ones involve none)
+        needs_ll = (test in ("lr", "both") or omnibus) and not (composite or cml)
         pe_kw = dict(
             warm_corr=warm_corr,
             tolerance=tolerance,
@@ -5920,7 +5926,32 @@ class PCM(Rasch):
                     "Flagged": p_omni <= alpha,
                 }
 
-            if test in ("lr", "both") and composite:
+            if test in ("lr", "both") and cml:
+                # per-item conditional likelihood ratio: nested CML fits, linked through the anchors
+                pooled_resp = self._answered_items(self.responses.loc[ref_idx.append(focal_idx)])
+                pooled_c = PCM(pooled_resp, self.max_score_vector.loc[pooled_resp.columns].tolist())
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")  # the object's own fit has already reported on the data
+                    pooled_c.calibrate(**cal_kw)
+                anchors = set(selected)
+                lr_rows, not_converged = {}, []
+                for item in common_items:
+                    free_c = [c for c in common_items if c != item and c not in anchors]
+                    lr_i, p_i, ok = self._conditional_dif_item(pooled_c, focal_idx, item, free_c)
+                    lr_rows[item] = {"LR": lr_i, "p_LR": p_i}
+                    if not ok:
+                        not_converged.append(item)
+                if not_converged:
+                    warnings.warn(
+                        f"A CML fit for the per-item likelihood ratio test did not converge for "
+                        f"{not_converged[:10]}; their likelihood ratios may be unreliable.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+                lr_table = self._dif_lr_table(
+                    lr_rows, common_items, correction, alpha, diff, logit_threshold
+                )
+            elif test in ("lr", "both") and composite:
                 # per-item composite likelihood ratio: the pooled fit against a focal location shift on the item
                 X_c, names_c, Ks_c, foc_c = self._composite_dif_data(ref_idx, focal_idx)
                 # linked through the anchors only, as the Wald test: the items the selection left out shift freely
