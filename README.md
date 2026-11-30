@@ -711,6 +711,17 @@ print(mfrm.anchor_homogeneity_test)        # omnibus Cochran's Q test
 print(mfrm.anchor_homogeneity_per_rater)   # per-rater global effect, SE, z, p, Flagged
 ```
 
+### Saving and loading analyses
+
+`save()` writes any model or simulation object, with every result computed so far, to a `.rpyz` file; `load()` reads it back exactly. Unlike pickle, loading runs no code from the file. `script=True` also writes `my_pcm.py`, a script that rebuilds the analysis by repeating the calls made on the object through its methods, seeds included.
+
+```python
+from raschpy import load
+
+pcm.save('my_pcm.rpyz', script=True)   # also writes my_pcm.py (and my_pcm_inputs.rpyz with the data)
+pcm = load('my_pcm.rpyz')
+```
+
 ## Usage and citation
 _RaschPy_ is provided as freeware under an Apache 2.0 Licence (see LICENSE file in this repository for details). Users are free to use or modify the code for their own purposes, but should cite using the following format:
 
