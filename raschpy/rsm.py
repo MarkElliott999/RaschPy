@@ -4645,7 +4645,7 @@ class RSM(Rasch):
         locations are shifted by the difference between the pooled and
         group models' mean locations over the shared items, since each
         model is centred over the items it was fitted to.
-        With estimation='pair', in null simulations it was mildly liberal when the groups shared
+        Except with estimation='cp-full-rcl' or 'cpat-rcl', in null simulations it was mildly liberal when the groups shared
         few items (0.09-0.13 at alpha = 0.05 with 2 of 10 items shared,
         across the three estimation methods) and at or below nominal
         otherwise (0.015-0.05 with 6 or 10). For a test with a nominal
@@ -4751,8 +4751,8 @@ class RSM(Rasch):
             The existing 'Flagged' column in dif_table always reflects the
             Wald test; 'Flagged_LR' is added when test is 'lr' or 'both'.
             Does not affect threshold_dif_table.
-            With estimation='pair', test='lr'/'both' is mildly liberal;
-            test='wald' (the default) is preferred.
+            Except with estimation='cp-full-rcl' or 'cpat-rcl', test='lr'/'both'
+            is mildly liberal; test='wald' (the default) is preferred.
             With estimation='cp-full-rcl' or 'cpat-rcl', the per-item and
             omnibus LR tests are instead composite likelihood ratios between
             nested fits of the pairwise conditional likelihood, which

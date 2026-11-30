@@ -220,7 +220,9 @@ class PCM(Rasch):
                 f"its top or bottom category is unused) or collecting more data. For the same reason, "
                 f"the conditional fit statistics and p-values of those items "
                 f"(fit_statistics(conditional=True)) are not reliable; estimation='cml' with "
-                f"unused_categories='null' gives an unused category probability zero.",
+                f"unused_categories='null' gives an unused category probability zero. With "
+                f"calibrate(scale_groups=...), a category unused by an item but used by another item in its "
+                f"group is identified through the group's shared thresholds and needs none of this.",
                 UserWarning,
                 stacklevel=2,
             )
@@ -2366,13 +2368,21 @@ class PCM(Rasch):
             structure shape, not an absolute/uncentred value). Only items
             present in this dict are checked; need not cover every anchor
             item. If None, the threshold-structure check is skipped
-            entirely regardless of threshold_check.
+            entirely regardless of threshold_check. With scale_groups, an
+            item in a group is tested against the group's shared widths, so
+            items of one group supplied together are tested on those widths
+            once (the aggregate test counts them once in its df), and a
+            difference between the offsets supplied for two items of one
+            group cannot be detected: the fit makes their widths equal.
+            Supply one item per group, or check that the reference
+            structures of a group's items agree.
         threshold_check : {'per_item', 'aggregate', 'both', 'none'}, default 'both'
             'per_item': one Wald test per item in anchor_thresholds (df =
             that item's number of widths, max_score - 1), correction-
             adjusted.
             'aggregate': one Wald test of every supplied item's widths at
-            once (df = the total number of widths), no multiple-comparison
+            once (df = the number of distinct widths tested: the total, or
+            with scale_groups each group's shared widths once), no multiple-comparison
             correction needed since it's a single test.
             'both': runs both (default) — the per-item table for
             localisation, the aggregate test for an overall answer.
@@ -5410,8 +5420,8 @@ class PCM(Rasch):
             The existing 'Flagged' column in dif_table always reflects the
             Wald test; 'Flagged_LR' is added when test is 'lr' or 'both'.
             Does not affect threshold_dif_table.
-            With estimation='pair', test='lr'/'both' is mildly liberal;
-            test='wald' (the default) is preferred.
+            Except with estimation='cp-full-rcl' or 'cpat-rcl', test='lr'/'both'
+            is mildly liberal; test='wald' (the default) is preferred.
             With estimation='cp-full-rcl' or 'cpat-rcl', the per-item and
             omnibus LR tests are instead composite likelihood ratios between
             nested fits of the pairwise conditional likelihood, which

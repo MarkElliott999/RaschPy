@@ -2803,8 +2803,8 @@ class SLM(Rasch):
             group). The existing 'Flagged' column always reflects the
             Wald test (backward compatible); a separate 'Flagged_LR'
             column is added when test is 'lr' or 'both'.
-            With estimation='pair', test='lr'/'both' is mildly liberal;
-            test='wald' (the default) is preferred.
+            Except with estimation='cp-full-rcl' or 'cpat-rcl', test='lr'/'both'
+            is mildly liberal; test='wald' (the default) is preferred.
             With estimation='cp-full-rcl' or 'cpat-rcl', the per-item and
             omnibus LR tests are instead composite likelihood ratios between
             nested fits of the pairwise conditional likelihood, which
