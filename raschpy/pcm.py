@@ -2118,6 +2118,27 @@ class PCM(Rasch):
 
         return X, A, c, b0, list(Ks), decode
 
+    def _rcl_anchor_ok(self):
+        """fix_anchors=True with 'cp-full-rcl' or 'cpat-rcl' estimates (see Rasch._fit_fixed_anchor_rcl)."""
+        return getattr(self, "estimation", None) in ("cp-full-rcl", "cpat-rcl")
+
+    def _rcl_anchor_regularisation(self, names, Ks, X):
+        """The penalty matrix, smoothing constants and pattern set of the object's 'cp-full-rcl' / 'cpat-rcl' fit,
+        for the fit with the anchors fixed: PCM's ridge at the object's weight (with scale_groups on the items in no
+        group), and with scale_groups each group's smoothing and thin-width penalty."""
+        cpat = self.estimation == "cpat-rcl"
+        smooth = Pw = None
+        if getattr(self, "scale_groups", None):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # the object's own fit has already reported on the data
+                smooth, Pw = self._scale_group_smoothing(list(names), list(Ks), X)
+        Pb = None
+        if self.ridge:
+            Pb = self._block_ridge(list(names), list(Ks), np.zeros(int(sum(Ks))), float(self.ridge), rcl=True)[1]
+        if Pw is not None:
+            Pb = Pw if Pb is None else Pb + Pw
+        return Pb, smooth, cpat
+
     def _cml_anchor_design_grouped(self, fixed, names, Ks, X, off):
         """_cml_anchor_design with scale_groups: b = A theta + c, the locations of the items in fixed held at
         their values (in c); free columns: a location for every other item, each group's shared threshold
@@ -2419,7 +2440,10 @@ class PCM(Rasch):
             anchors. If False, anchor_items is the translation (calibrated +
             translation constant). None (default): True for CML estimates
             (calibrate(estimation='cml')), else False; True with other
-            estimation methods raises a ValueError. With scale_groups, the
+            estimation methods raises a ValueError.
+            With 'cp-full-rcl' or 'cpat-rcl' estimates, fix_anchors=True instead holds the anchors fixed
+            in the object's pairwise conditional (composite) likelihood fit,
+            with its own smoothing and penalties (anchor_rcl). With scale_groups, the
             items in a group keep their shared threshold pattern (one group
             of all items gives RSM's fit), and calibrate=True recalibrates
             with the object's own settings, scale groups included.
@@ -2435,6 +2459,12 @@ class PCM(Rasch):
             the fixed items), thresholds (the uncentred thresholds, items x
             thresholds), log_likelihood and convergence. anchor_summary then
             also reports 'Anchors fixed (CML)'.
+        anchor_rcl : types.SimpleNamespace or None
+            fix_anchors=True with pairwise conditional likelihood estimates
+            (else None): the composite fit with the anchors fixed --
+            fixed_items, items, item_se (sandwich; 0 for the fixed items),
+            thresholds, composite_log_likelihood and convergence. anchor_summary
+            then also reports 'Anchors fixed (RCL)'.
         anchor_item_names : pandas.Index
             Names of the items supplied as anchors.
         anchor_adj : float
@@ -2529,9 +2559,10 @@ class PCM(Rasch):
             ),
         )
         if fix:
-            self._fit_fixed_anchor_cml(anchors)
+            self._fit_fixed_anchor(anchors)
         else:
             self.anchor_cml = None
+            self.anchor_rcl = None
 
         if threshold_check != "none" and anchor_thresholds:
             for item, offsets in anchor_thresholds.items():

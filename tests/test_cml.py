@@ -768,7 +768,7 @@ def test_fixed_anchor_needs_cml():
     from raschpy.simulation import SLM_Sim
 
     m = SLM(SLM_Sim(no_of_items=8, no_of_persons=300, seed=1).responses)
-    m.calibrate()
+    m.calibrate(estimation="pair", method="cos")  # PAIR's 'cos' maximises no likelihood (v2.1.0: composite fits can)
     with pytest.raises(ValueError, match="fix_anchors=True needs CML"):
         m.calibrate_anchor(m.items.iloc[:3], selection_method="none", plot=False, fix_anchors=True)
     m.calibrate_anchor(m.items.iloc[:3], selection_method="none", plot=False)

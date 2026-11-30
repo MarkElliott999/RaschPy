@@ -3301,19 +3301,80 @@ class Rasch:
             raise ValueError(f"delta_units='width': {why}; use delta_units='logits'.")
         return 1.0, "logits"
 
+    def _rcl_anchor_ok(self):
+        """calibrate_anchor(fix_anchors=True) without CML: the estimates maximise a pairwise conditional
+        (composite) likelihood ('cp-full-rcl', 'cpat-rcl'; SLM's Bradley-Terry 'log-lik'), so the anchors can be
+        held fixed in it (_fit_fixed_anchor_rcl). Subclasses that support it override."""
+        return False
+
     def _resolve_fix_anchors(self, fix_anchors):
-        """calibrate_anchor(fix_anchors=): None means True for CML estimates, else False; True needs CML."""
+        """calibrate_anchor(fix_anchors=): None means True for CML estimates, else False; True needs CML or a
+        pairwise conditional (composite) likelihood fit (_rcl_anchor_ok)."""
         cml = getattr(self, "estimation", None) == "cml"
         if fix_anchors is None:
             return cml
-        if fix_anchors and not cml:
+        if fix_anchors and not (cml or self._rcl_anchor_ok()):
             raise ValueError(
-                f"fix_anchors=True needs CML estimates (calibrate(estimation='cml'), or "
-                f"calibrate_anchor(calibrate=True) after it); these were estimated with "
-                f"estimation={getattr(self, 'estimation', None)!r}, for which anchoring is a "
-                f"translation (fix_anchors=False)."
+                f"fix_anchors=True needs CML or pairwise conditional likelihood estimates (calibrate(estimation="
+                f"'cml') or 'cp-full-rcl', or calibrate_anchor(calibrate=True) after it); these were estimated "
+                f"with estimation={getattr(self, 'estimation', None)!r}, for which anchoring is a translation "
+                f"(fix_anchors=False)."
             )
         return bool(fix_anchors)
+
+    def _fit_fixed_anchor(self, anchors):
+        """calibrate_anchor(fix_anchors=True): the CML fit (_fit_fixed_anchor_cml) or, for pairwise conditional
+        likelihood estimates, the composite fit (_fit_fixed_anchor_rcl), with the kept anchors held fixed."""
+        if getattr(self, "estimation", None) == "cml":
+            self.anchor_rcl = None
+            return self._fit_fixed_anchor_cml(anchors)
+        return self._fit_fixed_anchor_rcl(anchors)
+
+    def _fit_fixed_anchor_rcl(self, anchors):
+        """
+        calibrate_anchor(fix_anchors=True) for pairwise conditional likelihood estimates: the object's composite
+        fit (_rcl.fit_pcm, with its own smoothing and penalties: _rcl_anchor_regularisation) with the anchor items
+        that keep their supplied values held at those values (the design of _cml_anchor_design) and every other
+        parameter estimated given them. Sets anchor_items to the fitted item locations and anchor_rcl to the fit
+        (fixed items, item locations with sandwich SEs, thresholds, composite log-likelihood, convergence);
+        anchor_cml is None. With no anchors kept, nothing is fixed and anchor_rcl is None.
+        """
+        from types import SimpleNamespace
+        from raschpy import _rcl
+
+        fixed = pd.Index([n for n in self.item_names if n in set(self._anchor_kept)])
+        self.anchor_cml = None
+        self.anchor_rcl = None
+        if not len(fixed):
+            return
+        names = list(self.item_names)
+        X, A, c, b0, Ks, decode = self._cml_anchor_design(anchors.loc[fixed])
+        Pb, smooth, cpat = self._rcl_anchor_regularisation(names, Ks, X)
+        fit = _rcl.fit_pcm(X, Ks, b0, Pb, cpat=cpat, A=A, c=c, smooth=smooth)
+        cov_b = _rcl.pcm_sandwich(X, Ks, fit["b"], fit["info"], A, cpat)
+        items, thresholds, L = decode(fit["b"])
+        se = np.sqrt(np.clip(np.einsum("ip,pq,iq->i", L, cov_b, L), 0, None))
+        se[items.index.isin(fixed)] = 0.0
+        self.anchor_items = items
+        self.anchor_rcl = SimpleNamespace(
+            fixed_items=fixed,
+            items=items,
+            item_se=pd.Series(se, index=items.index),
+            thresholds=thresholds,
+            composite_log_likelihood=fit["ll"],
+            convergence=dict(iterations=fit["iterations"], converged=fit["converged"]),
+        )
+        summary = self.anchor_summary.copy()
+        summary["Anchors fixed (RCL)"] = len(fixed)
+        self.anchor_summary = summary
+        if not fit["converged"]:
+            warnings.warn(
+                f"The composite likelihood fit with the anchors fixed did not converge in {fit['iterations']} "
+                f"iterations; anchor_items may be unreliable. calibrate_anchor(fix_anchors=False) gives the "
+                f"translation instead.",
+                UserWarning,
+                stacklevel=3,
+            )
 
     def _fit_fixed_anchor_cml(self, anchors):
         """

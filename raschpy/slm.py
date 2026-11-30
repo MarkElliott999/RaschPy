@@ -637,6 +637,21 @@ class SLM(Rasch):
             kc_scores=self._kc_scores,
         )
 
+    def _rcl_anchor_ok(self):
+        """fix_anchors=True with 'cp-full-rcl' estimates, or 'pair' with method='log-lik' (the same Bradley-Terry
+        likelihood; see Rasch._fit_fixed_anchor_rcl)."""
+        est = getattr(self, "estimation", None)
+        method = self._calibration_kw().get("method") or "log-lik"
+        return est == "cp-full-rcl" or (est == "pair" and method == "log-lik" and not self._calibration_kw().get(
+            "matrix_power"))
+
+    def _rcl_anchor_regularisation(self, names, Ks, X):
+        """The Bradley-Terry likelihood of the object's fit, for the fit with the anchors fixed: its smoothing
+        constant on both sides of every item pair compared."""
+        I = len(names)
+        c = float(getattr(self, "constant", 0.0) or 0.0)
+        return None, (np.full((I, I), c), np.zeros((I, I))), False
+
     def _cml_anchor_design(self, fixed):
         """calibrate_anchor(fix_anchors=True): (X, A, offset, b0, Ks, decode) for the CML fit with the item
         locations in fixed (name -> value) held at those values; decode(b) gives (item locations, None,
@@ -797,6 +812,10 @@ class SLM(Rasch):
             constant). None (default): True for CML estimates
             (calibrate(estimation='cml')), else False; True with other
             estimation methods raises a ValueError.
+            With 'cp-full-rcl' estimates (or 'pair' with method='log-lik', the same
+            Bradley-Terry likelihood), fix_anchors=True instead holds the anchors fixed
+            in the object's pairwise conditional (composite) likelihood fit,
+            with its own smoothing and penalties (anchor_rcl).
 
         Attributes set
         --------------
@@ -808,6 +827,12 @@ class SLM(Rasch):
             fixed -- fixed_items, items, item_se (from the Hessian; 0 for
             the fixed items), log_likelihood and convergence. anchor_summary
             then also reports 'Anchors fixed (CML)'.
+        anchor_rcl : types.SimpleNamespace or None
+            fix_anchors=True with pairwise conditional likelihood estimates
+            (else None): the composite fit with the anchors fixed --
+            fixed_items, items, item_se (sandwich; 0 for the fixed items),
+            composite_log_likelihood and convergence. anchor_summary
+            then also reports 'Anchors fixed (RCL)'.
         anchor_item_names : pandas.Index
             Names of the items supplied as anchors.
         anchor_adj : float
@@ -884,9 +909,10 @@ class SLM(Rasch):
             ),
         )
         if fix:
-            self._fit_fixed_anchor_cml(anchors)
+            self._fit_fixed_anchor(anchors)
         else:
             self.anchor_cml = None
+            self.anchor_rcl = None
         self._snapshot_calibrate_anchor_run(anchors)
 
     def _sandwich_covariance(self, small_sample=False):

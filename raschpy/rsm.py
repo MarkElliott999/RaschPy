@@ -1792,6 +1792,37 @@ class RSM(Rasch):
     # Anchor calibration
     # ------------------------------------------------------------------
 
+    def _rcl_anchor_ok(self):
+        """fix_anchors=True with 'cp-full-rcl' or 'cpat-rcl' estimates (see Rasch._fit_fixed_anchor_rcl)."""
+        return getattr(self, "estimation", None) in ("cp-full-rcl", "cpat-rcl")
+
+    def _rcl_anchor_regularisation(self, names, Ks, X):
+        """The penalty matrix, smoothing constants and pattern set of the object's 'cp-full-rcl' / 'cpat-rcl' fit,
+        in the stacked uncentred thresholds, for the fit with the anchors fixed: the smoothing constants
+        (constant / K on the patterns comparing the same threshold number, threshold_constant on adjacent ones) and
+        the thin-width ridge. An unused category (its widths split out of the fit) raises a ValueError."""
+        K, I = int(self.max_score), len(names)
+        Xr = np.asarray(X, float)[None]
+        cat_counts = _rcl.category_counts(Xr, K)
+        if _rcl.empty_widths(cat_counts, K) or _rcl.empty_categories(cat_counts):
+            raise ValueError(
+                "calibrate_anchor(fix_anchors=True) with 'cp-full-rcl' or 'cpat-rcl' estimates is not available "
+                "when a score category is unused; use fix_anchors=False (the translation), or estimation='cml'."
+            )
+        Ci = np.full((I, I), float(self.constant) / K)
+        Ct = np.full((I, I), float(self.threshold_constant))
+        counts = _rcl.pattern_counts(Xr, K)
+        rho = _rcl.width_ridges(counts[1], counts[2], K)
+        Pw = None
+        if np.any(rho):
+            # RSM's penalty sum_k rho_k (D_k - mean of the other widths)^2 on the shared widths, read at the first
+            # item (the anchored design ties every item's widths); fit_pcm's penalty is b' Pb b / 2
+            R = np.zeros((K - 1, I * K))
+            for k in range(K - 1):
+                R[k, k + 1], R[k, k] = 1.0, -1.0
+            Pw = 2.0 * R.T @ _rcl.width_penalty_matrix(rho) @ R
+        return Pw, (Ci, Ct), self.estimation == "cpat-rcl"
+
     def _cml_anchor_design(self, fixed):
         """calibrate_anchor(fix_anchors=True): (X, A, offset, b0, Ks, decode) for the CML fit with the item
         locations in fixed (name -> value) held at those values and the other item locations and the shared
@@ -2056,6 +2087,9 @@ class RSM(Rasch):
             translation (calibrated + translation constant). None (default):
             True for CML estimates (calibrate(estimation='cml')), else
             False; True with other estimation methods raises a ValueError.
+            With 'cp-full-rcl' or 'cpat-rcl' estimates, fix_anchors=True instead holds the anchors fixed
+            in the object's pairwise conditional (composite) likelihood fit,
+            with its own smoothing and penalties (anchor_rcl). Not with an unused score category.
 
         Attributes set
         --------------
@@ -2068,6 +2102,12 @@ class RSM(Rasch):
             the fixed items), thresholds (the centred shared thresholds),
             log_likelihood and convergence. anchor_summary then also reports
             'Anchors fixed (CML)'.
+        anchor_rcl : types.SimpleNamespace or None
+            fix_anchors=True with pairwise conditional likelihood estimates
+            (else None): the composite fit with the anchors fixed --
+            fixed_items, items, item_se (sandwich; 0 for the fixed items),
+            thresholds, composite_log_likelihood and convergence. anchor_summary
+            then also reports 'Anchors fixed (RCL)'.
         anchor_item_names : pandas.Index
             Names of the items supplied as anchors.
         anchor_adj : float
@@ -2164,9 +2204,10 @@ class RSM(Rasch):
             ),
         )
         if fix:
-            self._fit_fixed_anchor_cml(anchors)
+            self._fit_fixed_anchor(anchors)
         else:
             self.anchor_cml = None
+            self.anchor_rcl = None
 
         if anchor_thresholds is not None:
             if not isinstance(anchor_thresholds, pd.Series):
