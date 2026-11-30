@@ -57,9 +57,11 @@ def _pinv_sym(M, tol=1e-8):
     return Q[:, k] @ np.diag(1.0 / w[k]) @ Q[:, k].T
 
 
-def composite_lr(X, K, b_rsm, b_pcm, cpat=False):
+def composite_lr(X, K, b_rsm, b_pcm, cpat=False, Ks=None, A0=None, E=None):
     """
-    Composite likelihood ratio test of RSM within PCM. X (persons x items, NaN missing), b_rsm and b_pcm the
+    Composite likelihood ratio test of RSM within PCM (or, with Ks, A0 and E, of any smaller model within a larger
+    one: Ks the items' maximum scores, A0 the smaller model's free directions and E the further directions of the
+    larger one, in the stacked uncentred thresholds; the keys keep their RSM / PCM names). X (persons x items, NaN missing), b_rsm and b_pcm the
     stacked uncentred thresholds (item by item); the comparisons are PCM's full pattern set, or CPAT's patterns
     with cpat=True ('cpat-rcl'; see _rcl.pcm_comparisons). Returns a dict: statistic, df (the tested directions the
     comparisons inform), scale and df of the Satterthwaite approximation (for reference), p, the weights' range, the two
@@ -67,12 +69,13 @@ def composite_lr(X, K, b_rsm, b_pcm, cpat=False):
     """
     X = np.asarray(X, float)
     N, I = X.shape
-    Ks = [int(K)] * I
+    Ks = [int(K)] * I if Ks is None else [int(k) for k in Ks]
     D, t, u = _rcl.pcm_comparisons(X, Ks, cpat)
     b0 = np.asarray(b_rsm, float) - np.mean(b_rsm)
     b1 = np.asarray(b_pcm, float) - np.mean(b_pcm)
     ll0, ll1 = _ll(D, t, u, b0), _ll(D, t, u, b1)
-    A0, E = bases(I, K)
+    if A0 is None:
+        A0, E = bases(I, K)
     B = np.hstack([A0, E])
     q0 = A0.shape[1]
 
@@ -507,17 +510,34 @@ class _ExactCloseFitNull:
     its RSM fit is delta. The shift is proportional to the number of persons at the same mix.
     """
 
-    def _setup(self, K, b_rsm, b_pcm, size_fn, lam, shape):
-        self.K = int(K)
+    def _setup(self, K, b_rsm, b_pcm, size_fn, lam, shape, Ks=None, A0=None):
+        """K: the items' (common) maximum score; or Ks, each item's, with A0 the smaller model's free directions
+        (default RSM's, bases(I, K)[0])."""
         self.a = np.asarray(b_rsm, float) - np.mean(b_rsm)
         gap = (np.asarray(b_pcm, float) - np.mean(b_pcm)) - self.a
-        self.I = len(self.a) // self.K
+        if Ks is None:
+            self.K = int(K)
+            self.I = len(self.a) // self.K
+            self.Klist = [self.K] * self.I
+        else:
+            self.Klist = [int(k) for k in Ks]
+            self.I = len(self.Klist)
+            self.K = max(self.Klist)
+        self.uniform = len(set(self.Klist)) == 1
+        self.off = np.concatenate([[0], np.cumsum(self.Klist)]).astype(int)
         self.size_fn = size_fn
         size = float(size_fn(gap))
         self._observed_size = size
         self.u = gap / size if size > 0 else None
-        self.A0 = bases(self.I, self.K)[0]
+        self.A0 = bases(self.I, self.K)[0] if A0 is None else np.asarray(A0, float)
         self._init_null(lam, shape)
+
+    def _split(self, b):
+        """Stacked thresholds as cond_loglik takes them: (I, K) when every item has the same maximum score, else a
+        list of per-item arrays."""
+        if self.uniform:
+            return b.reshape(self.I, self.K)
+        return [b[self.off[i]:self.off[i + 1]] for i in range(self.I)]
 
     def _init_null(self, lam, shape):
         self.lam = np.asarray(lam, float)
@@ -633,32 +653,38 @@ class CmlCloseFitNull(_ExactCloseFitNull):
     RSM fits to the expected responses (computed once at b_rsm when None).
     """
 
-    def __init__(self, X, K, b_rsm, b_pcm, size_fn, rsm_info=None):
+    def __init__(self, X, K, b_rsm, b_pcm, size_fn, rsm_info=None, Ks=None, A0=None, df=None):
+        """Ks, A0, df: each item's maximum score, the smaller model's free directions and the test's df, for a
+        smaller model other than RSM (defaults: RSM within PCM, df (I - 1)(K - 1))."""
         self.X = np.asarray(X, float)
         I = self.X.shape[1]
-        df = (I - 1) * (int(K) - 1)
-        self._setup(K, b_rsm, b_pcm, size_fn, np.ones(df), np.ones(df))
-        self.Ks = np.full(self.I, self.K)
+        if df is None:
+            df = (I - 1) * (int(K) - 1)
+        self._setup(K, b_rsm, b_pcm, size_fn, np.ones(df), np.ones(df), Ks=Ks, A0=A0)
+        self.Ks = np.asarray(self.Klist)
         self.prep = _esf.prepare(self.X, self.Ks)
         Xc = self.X[self.prep.keep]
         self.obs_counts = np.zeros((self.I, self.K + 1))
         for k in range(self.K + 1):
             self.obs_counts[:, k] = (Xc == k).sum(0)
         if rsm_info is None:
-            Hs = _esf.cond_loglik(self.X, self.a.reshape(self.I, self.K), hessian=True, prepared=self.prep)[2]
+            Hs = _esf.cond_loglik(self.X, self._split(self.a), hessian=True, prepared=self.prep)[2]
             rsm_info = -(self.A0.T @ Hs @ self.A0)
         self.rsm_info = rsm_info
 
     def _expected_fit(self, T):
         """(shift, T's departure from its RSM fit) for the truth T (stacked)."""
         I, K = self.I, self.K
-        P = _esf.conditional_moments(self.X, T.reshape(I, K), prepared=self.prep, probs=True)["P"]
+        P = _esf.conditional_moments(self.X, self._split(T), prepared=self.prep, probs=True)["P"]
         exp_counts = np.nansum(P[self.prep.keep], axis=0)
         C = exp_counts - self.obs_counts
-        D = np.cumsum(C[:, ::-1], axis=1)[:, ::-1][:, 1:].reshape(-1)
+        if self.uniform:
+            D = np.cumsum(C[:, ::-1], axis=1)[:, ::-1][:, 1:].reshape(-1)
+        else:
+            D = np.concatenate([np.cumsum(C[i, :k + 1][::-1])[::-1][1:] for i, k in enumerate(self.Klist)])
 
         def E(b):
-            ll, g, _ = _esf.cond_loglik(self.X, b.reshape(I, K), prepared=self.prep)
+            ll, g, _ = _esf.cond_loglik(self.X, self._split(b), prepared=self.prep)
             return ll - D @ b, g - D
 
         e_T = E(T)[0]
@@ -681,7 +707,7 @@ class CmlCloseFitNull(_ExactCloseFitNull):
             if np.max(np.abs(t * step)) < 1e-7:
                 break
             if it == 30 and not hessian_used:
-                Hs = _esf.cond_loglik(self.X, (A0 @ th).reshape(I, K), hessian=True, prepared=self.prep)[2]
+                Hs = _esf.cond_loglik(self.X, self._split(A0 @ th), hessian=True, prepared=self.prep)[2]
                 M, hessian_used = -(A0.T @ Hs @ A0), True
         self._last_theta = th
         return max(2.0 * (e_T - e), 0.0), T - A0 @ th
@@ -697,13 +723,23 @@ class CompositeCloseFitNull(_ExactCloseFitNull):
     spread over the components in proportion to b_obs^2.
     """
 
-    def __init__(self, X, K, b_rsm, b_pcm, size_fn, lam, b_obs, cpat=False):
-        self._setup(K, b_rsm, b_pcm, size_fn, lam, np.asarray(b_obs, float) ** 2)
+    def __init__(self, X, K, b_rsm, b_pcm, size_fn, lam, b_obs, cpat=False, Ks=None, A0=None):
+        """Ks, A0: each item's maximum score and the smaller model's free directions, for a smaller model other than
+        RSM (mixed maximum scores are padded to the largest, the categories an item does not have impossible)."""
+        self._setup(K, b_rsm, b_pcm, size_fn, lam, np.asarray(b_obs, float) ** 2, Ks=Ks, A0=A0)
         self.cpat = cpat
-        self.Ks = [self.K] * self.I
+        self.Ks = list(self.Klist)
         C = _rcl.pair_counts(X, self.Ks)
         K1 = self.K + 1
-        C4 = C.reshape(self.I, K1, self.I, K1)
+        # padded (item, category) positions of the stacked categories, and their inverse
+        coff = np.concatenate([[0], np.cumsum([k + 1 for k in self.Ks])]).astype(int)
+        self._pad = np.concatenate([i * K1 + np.arange(k + 1) for i, k in enumerate(self.Ks)])
+        if self.uniform:
+            C4 = C.reshape(self.I, K1, self.I, K1)
+        else:
+            Cp = np.zeros((self.I * K1, self.I * K1))
+            Cp[np.ix_(self._pad, self._pad)] = C
+            C4 = Cp.reshape(self.I, K1, self.I, K1)
         # N[i, j, s]: persons answering both items with pair total s
         self.N = np.zeros((self.I, self.I, 2 * self.K + 1))
         for a in range(K1):
@@ -713,7 +749,12 @@ class CompositeCloseFitNull(_ExactCloseFitNull):
     def _expected_fit(self, T):
         """(shift, T's departure from its RSM fit) for the truth T (stacked)."""
         I, K, K1 = self.I, self.K, self.K + 1
-        LE = np.concatenate([np.zeros((I, 1)), -np.cumsum(T.reshape(I, K), 1)], 1)
+        if self.uniform:
+            LE = np.concatenate([np.zeros((I, 1)), -np.cumsum(T.reshape(I, K), 1)], 1)
+        else:  # categories beyond an item's maximum score: weight 0
+            LE = np.full((I, K1), -np.inf)
+            for i, k in enumerate(self.Ks):
+                LE[i, : k + 1] = np.concatenate([[0.0], -np.cumsum(T[self.off[i]:self.off[i + 1]])])
         W = LE[:, None, :, None] + LE[None, :, None, :]  # (i, j, a, b) log weights
         aa, bb = np.meshgrid(np.arange(K1), np.arange(K1), indexing="ij")
         tot = aa + bb
@@ -721,11 +762,16 @@ class CompositeCloseFitNull(_ExactCloseFitNull):
         for s in range(2 * K + 1):
             m = tot == s
             w = np.where(m[None, None], W, -np.inf)
-            w = w - w.max(axis=(2, 3), keepdims=True)
+            mx = w.max(axis=(2, 3), keepdims=True)
+            w = w - np.where(np.isfinite(mx), mx, 0.0)
             pw = np.exp(w)
-            pw /= pw.sum(axis=(2, 3), keepdims=True)
+            tot_w = pw.sum(axis=(2, 3), keepdims=True)
+            pw = np.where(tot_w > 0, pw / np.where(tot_w > 0, tot_w, 1.0), 0.0)
             Ce += (self.N[:, :, s][:, :, None, None] * pw).transpose(0, 2, 1, 3)
-        D, t, u = _rcl.pcm_comparisons_from_counts(Ce.reshape(I * K1, I * K1), self.Ks, self.cpat)
+        Cs = Ce.reshape(I * K1, I * K1)
+        if not self.uniform:
+            Cs = Cs[np.ix_(self._pad, self._pad)]
+        D, t, u = _rcl.pcm_comparisons_from_counts(Cs, self.Ks, self.cpat)
         ll_T = _ll(D, t, u, T)
         A0 = self.A0
         th = getattr(self, "_last_theta", None)

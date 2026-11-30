@@ -293,6 +293,21 @@ def _calibrate_on_demand(cls, fitted):
             setattr(cls, name, wrap(name, f))
 
 
+
+class _PrefixedAttrs:
+    """Attribute access to obj.{prefix}_{name} (model_selection's result attributes, set under one stem per
+    comparison)."""
+
+    def __init__(self, obj, prefix):
+        object.__setattr__(self, "_obj", obj)
+        object.__setattr__(self, "_prefix", prefix)
+
+    def __setattr__(self, name, value):
+        setattr(self._obj, f"{self._prefix}_{name}", value)
+
+    def __getattr__(self, name):
+        return getattr(self._obj, f"{self._prefix}_{name}")
+
 class Rasch:
     """
     Abstract base class for all RaschPy model objects.
@@ -2659,9 +2674,10 @@ class Rasch:
 
     def _rsm_pcm_model_selection(self, test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed, delta,
                                  delta_units, sampling, power_threshold, n_subsamples, ridge=None,
-                                 delta_measure="either"):
+                                 delta_measure="either", runner=None):
         """model_selection()'s RSM-vs-PCM comparison with its arguments checked: the comparison on the full data
-        (_run_rsm_pcm_selection), then, with sampling=n, the likelihood ratio test refitted on random subsamples."""
+        (_run_rsm_pcm_selection), then, with sampling=n, the likelihood ratio test refitted on random subsamples.
+        runner: a function taking the checked arguments in their place (grouped rating scales' chain)."""
         if isinstance(sampling, str) and sampling == "auto":
             sampling = None  # v1.4.0's default: subsampled only under the joint likelihood, which is no longer used
         dynamic = isinstance(sampling, str) and sampling == "dynamic"
@@ -2708,6 +2724,10 @@ class Rasch:
                 "model_selection(ridge=...) needs estimates from estimation='cml', 'cp-full-rcl' or 'cpat-rcl'; "
                 f"these are from estimation={getattr(self, 'estimation', None)!r}."
             )
+        if runner is not None:
+            return runner(test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed, float(delta),
+                          delta_units, sampling, power_threshold, int(n_subsamples), ridge, delta_measure,
+                          delta_default, dynamic)
         self._run_rsm_pcm_selection(test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed,
                                     delta=float(delta), delta_units=delta_units, sampling=sampling,
                                     power_threshold=power_threshold, pcm_ridge=ridge, delta_measure=delta_measure,
@@ -2874,17 +2894,60 @@ class Rasch:
         """
         Set model_comparison_rsm_pcm_* from the comparison of route ('composite' or 'bootstrap', with its
         statistic and p in detail, or 'cml' with the log-likelihoods) at the stacked uncentred thresholds b_rsm
-        and b_pcm. Also warns once when categories are thin or unused (see _selection.thin_categories).
+        and b_pcm (_compare_nested with RSM within PCM).
         """
         from raschpy import _selection
 
         I = X.shape[1]
+        A0, E = _selection.bases(I, K)
+        self._compare_nested(b_rsm, b_pcm, route, test, aic_relative_likelihood, alpha, min_effect, X, [K] * I,
+                             estimation, n_persons, A0, E, detail=detail, delta=delta, delta_units=delta_units,
+                             sampling=sampling, power_threshold=power_threshold, delta_measure=delta_measure,
+                             delta_default=delta_default)
+
+    def _compare_nested(self, b_rsm, b_pcm, route, test, aic_relative_likelihood, alpha, min_effect, X, Ks, estimation,
+                        n_persons, A0, E, detail=None, delta=0.0, delta_units="width", sampling=None,
+                        power_threshold=0.8, delta_measure="either", delta_default=False, small="RSM", big="PCM",
+                        prefix="model_comparison_rsm_pcm", units=None, patterns=None, unit_name="item"):
+        """
+        Set {prefix}_* from the comparison of a smaller model within a larger one (model_selection(): RSM within
+        PCM, and the steps of grouped rating scales' chain) by route ('composite' or 'bootstrap', with its statistic
+        and p in detail, or 'cml' with the log-likelihoods) at the stacked uncentred thresholds b_rsm (the smaller
+        model's fit) and b_pcm (the larger's). Ks: each item's maximum score; A0: the smaller model's free directions
+        and E the larger model's further ones, in the stacked uncentred thresholds; small, big: the models' names;
+        units: [(label, item positions)], the units of the per-unit close-fit test (None: each item, as RSM within
+        PCM); patterns: the positions of one item per shared pattern of the smaller model, whose category widths give
+        delta's unit (None: RSM's thresholds). Also warns once when categories are thin or unused (see
+        _selection.thin_categories).
+        """
+        from raschpy import _selection
+
+        out = _PrefixedAttrs(self, prefix)
+        Ks = [int(k) for k in Ks]
+        I = X.shape[1]
+        K = max(Ks)
+        uniform = len(set(Ks)) == 1
+        off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
         names = list(X.columns)
-        tau_rsm = (b_rsm - b_rsm.reshape(I, K).mean(1).repeat(K)).reshape(I, K)
-        tau_pcm = (b_pcm - b_pcm.reshape(I, K).mean(1).repeat(K)).reshape(I, K)
-        effect = float(np.abs(tau_pcm - tau_rsm).max())
-        self.model_comparison_rsm_pcm_effect = effect
-        thin, unused = _selection.thin_categories(X, K)
+        if uniform:
+            tau_rsm = (b_rsm - b_rsm.reshape(I, K).mean(1).repeat(K)).reshape(I, K)
+            tau_pcm = (b_pcm - b_pcm.reshape(I, K).mean(1).repeat(K)).reshape(I, K)
+            effect = float(np.abs(tau_pcm - tau_rsm).max())
+        else:
+            cen = lambda v, i: v[off[i]:off[i + 1]] - v[off[i]:off[i + 1]].mean()
+            effect = float(max(np.abs(cen(b_pcm, i) - cen(b_rsm, i)).max() for i in range(I)))
+        out.effect = effect
+        if uniform:
+            thin, unused = _selection.thin_categories(X, K)
+        else:
+            thin, unused = [], []
+            for Kc in sorted(set(Ks)):
+                cols = [n for n, k in zip(names, Ks) if k == Kc]
+                if Kc >= 2 and len(cols) >= 2:
+                    t_, u_ = _selection.thin_categories(X.loc[:, cols], Kc)
+                    thin += t_
+                    unused += u_
+            thin, unused = sorted(set(thin)), sorted(set(unused))
         if thin or unused:
             what = (
                 f"score categor{'y' if len(unused) == 1 else 'ies'} {', '.join(map(str, unused))} "
@@ -2894,7 +2957,7 @@ class Rasch:
                 f"have few responses"
             )
             warnings.warn(
-                f"RSM vs PCM: {what}, so the comparison is not reliable for these data and tends to favour "
+                f"{small} vs {big}: {what}, so the comparison is not reliable for these data and tends to favour "
                 "PCM (in simulations of RSM data with a rarely used middle category it rejected RSM in about 10% "
                 "of datasets at alpha = 0.05, and almost always when the category was unused). No version of "
                 "the test held its level in these data, and collapsing the category changes the model; check how "
@@ -2902,20 +2965,20 @@ class Rasch:
                 UserWarning,
                 stacklevel=4,
             )
-        k_rsm = (I - 1) + (K - 1)
-        k_pcm = I * K - 1
+        k_rsm = A0.shape[1]
+        k_pcm = A0.shape[1] + E.shape[1]
         info = dict(route=route, estimation=estimation)
         if route == "bootstrap":
             info["null_fit"] = "cp-full-rcl"
         if route == "cml":
             ll_rsm, ll_pcm = detail["ll_rsm"], detail["ll_pcm"]
             stat = max(2.0 * (ll_pcm - ll_rsm), 0.0)
-            df = (I - 1) * (K - 1)
+            df = E.shape[1]
             p = float(chi2_dist.sf(stat, df))
             pen_rsm, pen_pcm = k_rsm, k_pcm
             extra = {"LR statistic": stat, "df": df}
         elif route == "composite":
-            r = _selection.composite_lr(X, K, b_rsm, b_pcm, cpat=estimation == "cpat-rcl")
+            r = _selection.composite_lr(X, K, b_rsm, b_pcm, cpat=estimation == "cpat-rcl", Ks=Ks, A0=A0, E=E)
             stat, p, ll_rsm, ll_pcm = r["statistic"], r["p"], r["cl_rsm"], r["cl_pcm"]
             pen_rsm, pen_pcm = r["penalty_rsm"], r["penalty_pcm"]
             df = r["df"]
@@ -2924,11 +2987,12 @@ class Rasch:
             info.update({k: r[k] for k in ("weight_min", "weight_max")})
         else:  # bootstrap
             stat, p = detail["statistic"], detail["p"]
-            df = (I - 1) * (K - 1)
+            df = E.shape[1]
             extra = {"Statistic": stat, "Resamples": detail["resamples"]}
             ll_rsm = ll_pcm = pen_rsm = pen_pcm = None
-        self.model_comparison_rsm_pcm_info = info
+        out.info = info
         lab = {"cml": "LR test", "composite": "composite LR test", "bootstrap": "bootstrap test"}[route]
+        priv = "_rsm_pcm_close_fit_parts" if prefix == "model_comparison_rsm_pcm" else f"_{prefix}_close_fit_parts"
 
         # the departure from RSM: PCM's thresholds minus RSM's (both centred) over the item x threshold combinations;
         # its size is their root mean square weighted by 1 / (sampling variance of PCM's estimate) (_departure_size).
@@ -2939,17 +3003,19 @@ class Rasch:
         b0c, b1c = np.asarray(b_rsm, float) - np.mean(b_rsm), np.asarray(b_pcm, float) - np.mean(b_pcm)
         exact = cov = None  # cov: sampling covariance of PCM's centred thresholds (for the per-item test)
         if route == "cml":
-            lam, b_obs, var, H = self._cml_close_fit_parts(X, K, b0c, b1c, hessian=True)
-            Bm = np.hstack(_selection.bases(I, K))
+            lam, b_obs, var, H = self._cml_close_fit_parts(X, K, b0c, b1c, hessian=True, Ks=Ks, A0=A0, E=E)
+            Bm = np.hstack([A0, E])
             cov = Bm @ _selection._pinv_sym(H) @ Bm.T
-            q0 = (I - 1) + (K - 1)
+            q0 = A0.shape[1]
             exact = _selection.CmlCloseFitNull(X, K, b0c, b1c, lambda d, v=var: self._departure_size(d, v),
-                                               rsm_info=H[:q0, :q0])
+                                               rsm_info=H[:q0, :q0], **({} if uniform and units is None else
+                                                                        dict(Ks=Ks, A0=A0, df=E.shape[1])))
         elif route == "composite":
             (lam, b_obs), var, cov = r["parts"], r["var_pcm"], r.get("cov_pcm")
             if len(lam):
                 exact = _selection.CompositeCloseFitNull(X, K, b0c, b1c, lambda d, v=var: self._departure_size(d, v),
-                                                         lam, b_obs, cpat=estimation == "cpat-rcl")
+                                                         lam, b_obs, cpat=estimation == "cpat-rcl",
+                                                         **({} if uniform and units is None else dict(Ks=Ks, A0=A0)))
         else:
             lam = b_obs = var = None
         rms = self._departure_size(b1c - b0c, var)
@@ -2957,7 +3023,7 @@ class Rasch:
             delta = 0.0  # the default tolerance: the bootstrap test has no close-fit version
         need_units = delta > 0 or min_effect > 0 or sampling == "power"
         try:
-            unit, units = self._delta_unit(b0c, I, K, delta_units, need_units)
+            unit, units_ = self._delta_unit(b0c, I, K, delta_units, need_units, Ks=Ks, patterns=patterns)
         except ValueError as e:
             if not (delta_default and min_effect <= 0 and sampling != "power"):
                 raise
@@ -2969,7 +3035,7 @@ class Rasch:
                 stacklevel=4,
             )
             delta = 0.0
-            unit, units = self._delta_unit(b0c, I, K, delta_units, False)
+            unit, units_ = self._delta_unit(b0c, I, K, delta_units, False, Ks=Ks, patterns=patterns)
         delta_logits = delta * unit
         b_u = None
         if lam is None:
@@ -2991,17 +3057,19 @@ class Rasch:
         else:
             delta_hat = 0.0
         # the pieces, for close-fit and power calculations at other values of delta (private)
-        self._rsm_pcm_close_fit_parts = dict(stat=stat, lam=lam, b_obs=b_obs, var=var, gap=b1c - b0c, unit=unit,
-                                             units=units, n_persons=n_persons, exact=exact, df=df)
+        setattr(self, priv, dict(stat=stat, lam=lam, b_obs=b_obs, var=var, gap=b1c - b0c, unit=unit,
+                                             units=units_, n_persons=n_persons, exact=exact, df=df))
         effect_ok = min_effect <= 0 or (np.isfinite(delta_hat) and delta_hat >= min_effect)
-        self.model_comparison_rsm_pcm_delta_hat = delta_hat
-        self.model_comparison_rsm_pcm_delta_units = units
-        size_rows = {"Delta-hat": delta_hat, "Units": units}
+        out.delta_hat = delta_hat
+        out.delta_units = units_
+        size_rows = {"Delta-hat": delta_hat, "Units": units_}
         # the close-fit test (every test, with a tolerance): RSM is rejected only if the departure is significantly
         # larger than delta (in the observed departure's direction), overall and/or for any one item
-        self.model_comparison_rsm_pcm_close_fit_p = None
-        self.model_comparison_rsm_pcm_close_fit_p_item = None
-        self.model_comparison_rsm_pcm_item_close_fit = None
+        out.close_fit_p = None
+        p_attr, t_attr = ("close_fit_p_item", "item_close_fit") if units is None else ("close_fit_p_unit",
+                                                                                       "unit_close_fit")
+        setattr(out, p_attr, None)
+        setattr(out, t_attr, None)
         close_rows, p_close = {}, None
         if delta_logits > 0 and sampling != "power" and lam is not None:
             if exact is not None:
@@ -3010,19 +3078,22 @@ class Rasch:
                 p_close = _selection.nc_weighted_chi2_sf(stat, lam, (delta_logits * b_u) ** 2)
             else:
                 p_close = float(p)
-            self.model_comparison_rsm_pcm_close_fit_p = p_close
+            out.close_fit_p = p_close
             close_rows = {"delta": delta, "p-value (close fit)": p_close}
             if delta_measure != "overall" and cov is not None:
-                p_item, table = self._item_close_fit(b1c - b0c, cov, I, K, delta_logits, unit, names)
-                self.model_comparison_rsm_pcm_close_fit_p_item = p_item
-                self.model_comparison_rsm_pcm_item_close_fit = table
-                close_rows["p-value (close fit, per item)"] = p_item
+                if units is None:
+                    p_item, table = self._item_close_fit(b1c - b0c, cov, I, K, delta_logits, unit, names)
+                else:
+                    p_item, table = self._unit_close_fit(b1c - b0c, cov, Ks, delta_logits, unit, units)
+                setattr(out, p_attr, p_item)
+                setattr(out, t_attr, table)
+                close_rows[f"p-value (close fit, per {unit_name})"] = p_item
                 p_close = p_item if delta_measure == "largest" else min(p_close, p_item)
         close_ok = p_close is None or p_close <= alpha
         if test is None:
             # the default: AIC where there is a likelihood, the bootstrap test (the only test) otherwise
             test = "LR" if route == "bootstrap" else "AIC"
-        self.model_comparison_rsm_pcm_test = test
+        out.test = test
         if test == "LR" or route == "bootstrap":
             if route == "bootstrap" and test != "LR":
                 raise ValueError(
@@ -3031,8 +3102,8 @@ class Rasch:
                 )
             rows = {**extra, "p-value": p, **close_rows}
             p_decide = p if p_close is None else p_close
-            self.model_comparison_rsm_pcm_power = None
-            preferred = "PCM" if (p_decide <= alpha and effect_ok) else "RSM"
+            out.power = None
+            preferred = big if (p_decide <= alpha and effect_ok) else small
             if sampling == "power":
                 # the sample size at which the test would detect a departure of size delta, in the observed
                 # departure's direction, with probability power_threshold; with fewer persons than the data, the
@@ -3044,7 +3115,7 @@ class Rasch:
                     n_req = _selection.power_sample_size(lam, b_u, delta_logits, alpha, power_threshold, n_persons)
                 else:
                     n_req = np.inf
-                pw = dict(delta=delta, units=units, power_threshold=power_threshold, n=n_req, n_data=n_persons)
+                pw = dict(delta=delta, units=units_, power_threshold=power_threshold, n=n_req, n_data=n_persons)
                 if n_req < n_persons:
                     if not delta_hat > 0:
                         proj = alpha
@@ -3054,24 +3125,24 @@ class Rasch:
                         proj = _selection.close_fit_power(lam, b_u, delta_hat * unit, alpha, n_req / n_persons)
                     else:
                         proj = alpha
-                    preferred = "PCM" if (proj >= 0.5 and effect_ok) else "RSM"
+                    preferred = big if (proj >= 0.5 and effect_ok) else small
                     pw.update(decision="projected", projected_rejection=proj)
                     rows.update({"delta": delta, "Power n": n_req, "Projected rejection probability": proj})
                 else:
                     pw.update(decision="full data")
                     rows.update({"delta": delta, "Power n": n_req if np.isfinite(n_req) else np.nan})
-                self.model_comparison_rsm_pcm_power = pw
-            self.model_comparison_rsm_pcm_lr = stat
-            self.model_comparison_rsm_pcm_df = df
-            self.model_comparison_rsm_pcm_p = p
-            self.model_comparison_rsm_pcm_lr_preferred = preferred
-            self.model_comparison_rsm_pcm_lr_summary = pd.Series(
-                {**rows, **size_rows, "Preferred": preferred}, name=f"RSM vs PCM {lab}"
+                out.power = pw
+            out.lr = stat
+            out.df = df
+            out.p = p
+            out.lr_preferred = preferred
+            out.lr_summary = pd.Series(
+                {**rows, **size_rows, "Preferred": preferred}, name=f"{small} vs {big} {lab}"
             )
         elif test == "AIC":
             aic_pcm, aic_rsm = 2 * pen_pcm - 2 * ll_pcm, 2 * pen_rsm - 2 * ll_rsm
-            self.model_comparison_rsm_pcm_aic = {"PCM": aic_pcm, "RSM": aic_rsm}
-            row = {"PCM AIC": aic_pcm, "RSM AIC": aic_rsm}
+            out.aic = {big: aic_pcm, small: aic_rsm}
+            row = {f"{big} AIC": aic_pcm, f"{small} AIC": aic_rsm}
             if aic_relative_likelihood:
                 d_aic = aic_rsm - aic_pcm
                 gate = None
@@ -3083,32 +3154,32 @@ class Rasch:
                     d_aic = (float(chi2_dist.isf(tail, df)) if tail > 0 else np.inf) - 2 * df
                     gate = {"composite LR": stat, "df": df, "tail p": float(tail)}
                 rel_lik = float(np.exp(-max(d_aic, 0.0) / 2))
-                preferred = "PCM" if (d_aic > 0 and rel_lik <= alpha and close_ok and effect_ok) else "RSM"
+                preferred = big if (d_aic > 0 and rel_lik <= alpha and close_ok and effect_ok) else small
                 # the rule is a likelihood ratio test of RSM within PCM at this level (stricter than alpha)
                 level = float(chi2_dist.sf(2 * df + 2 * np.log(1 / alpha), df))
-                self.model_comparison_rsm_pcm_aic_relative_likelihood = rel_lik
-                self.model_comparison_rsm_pcm_aic_p = rel_lik  # v1.4.0 name, kept as an alias
-                self.model_comparison_rsm_pcm_aic_level = level
-                self.model_comparison_rsm_pcm_aic_gate = gate
+                out.aic_relative_likelihood = rel_lik
+                out.aic_p = rel_lik  # v1.4.0 name, kept as an alias
+                out.aic_level = level
+                out.aic_gate = gate
                 row["Relative likelihood"] = rel_lik
                 row["Test level"] = level
             else:
-                preferred = "PCM" if (aic_pcm < aic_rsm and close_ok and effect_ok) else "RSM"
-            self.model_comparison_rsm_pcm_aic_preferred = preferred
-            self.model_comparison_rsm_pcm_aic_summary = pd.Series(
+                preferred = big if (aic_pcm < aic_rsm and close_ok and effect_ok) else small
+            out.aic_preferred = preferred
+            out.aic_summary = pd.Series(
                 {**row, **close_rows, **size_rows, "Preferred": preferred},
-                name="RSM vs PCM AIC comparison" + (" (composite)" if route == "composite" else ""),
+                name=f"{small} vs {big} AIC comparison" + (" (composite)" if route == "composite" else ""),
             )
         else:  # BIC
             lg = np.log(n_persons)
             bic_pcm = (pen_pcm if route == "composite" else k_pcm) * lg - 2 * ll_pcm
             bic_rsm = (pen_rsm if route == "composite" else k_rsm) * lg - 2 * ll_rsm
-            preferred = "PCM" if (bic_pcm < bic_rsm and close_ok and effect_ok) else "RSM"
-            self.model_comparison_rsm_pcm_bic = {"PCM": bic_pcm, "RSM": bic_rsm}
-            self.model_comparison_rsm_pcm_bic_preferred = preferred
-            self.model_comparison_rsm_pcm_bic_summary = pd.Series(
-                {"PCM BIC": bic_pcm, "RSM BIC": bic_rsm, **close_rows, **size_rows, "Preferred": preferred},
-                name="RSM vs PCM BIC comparison" + (" (composite)" if route == "composite" else ""),
+            preferred = big if (bic_pcm < bic_rsm and close_ok and effect_ok) else small
+            out.bic = {big: bic_pcm, small: bic_rsm}
+            out.bic_preferred = preferred
+            out.bic_summary = pd.Series(
+                {f"{big} BIC": bic_pcm, f"{small} BIC": bic_rsm, **close_rows, **size_rows, "Preferred": preferred},
+                name=f"{small} vs {big} BIC comparison" + (" (composite)" if route == "composite" else ""),
             )
 
     # how the departure's size weights the item x threshold combinations: 'information' (weights 1 / sampling
@@ -3148,16 +3219,48 @@ class Rasch:
         table = pd.DataFrame({"Departure": size, "p-value": pv}, index=pd.Index(names, name="Item"))
         return float(min(1.0, I * min(pv))), table
 
+    def _unit_close_fit(self, gap, cov, Ks, delta_logits, unit, units):
+        """The per-unit close-fit test (delta_measure 'largest' or 'either') of a grouped rating scales comparison:
+        for each unit (label, E_u), E_u the unit's tested directions (orthonormal columns in the stacked uncentred
+        thresholds), the larger model's thresholds minus the smaller model's in those directions, c = E_u' gap, sized
+        as in _departure_size (in units), and a Wald statistic c' (E_u' V E_u)^+ c with the larger model's sampling
+        covariance V; under 'departure = delta' along the observed direction it is noncentral chi-square(q) with
+        noncentrality W (delta / size)^2, q the directions tested. Returns the Bonferroni p over the units (the
+        smallest p times their number, at most 1) and a table of each unit's departure, df and p."""
+        from scipy.stats import ncx2
+
+        gap = np.asarray(gap, float)
+        rows = {}
+        for label, Eu in units:
+            c = Eu.T @ gap
+            S = Eu.T @ cov @ Eu
+            q = int(np.linalg.matrix_rank(S, tol=1e-8 * max(np.abs(S).max(), 1e-300)))
+            if q == 0:
+                continue
+            own = np.abs(Eu).sum(1) > 1e-12  # the unit's own thresholds (elsewhere the variances are rounding noise)
+            sz = self._departure_size((Eu @ c)[own], np.diag(Eu @ S @ Eu.T)[own])
+            W = float(c @ np.linalg.pinv(S, rcond=1e-10) @ c)
+            pv = float(ncx2.sf(W, q, W * (delta_logits / sz) ** 2)) if sz > 0 else 1.0
+            rows[label] = {"Departure": sz / unit, "df": q, "p-value": pv}
+        table = pd.DataFrame.from_dict(rows, orient="index")
+        table.index.name = "Unit"
+        p = float(min(1.0, len(rows) * table["p-value"].min())) if rows else 1.0
+        return p, table
+
     @staticmethod
-    def _cml_close_fit_parts(X, K, b_rsm, b_pcm, hessian=False):
-        """close_fit_parts for the CML likelihood ratio test of RSM within PCM: PCM's conditional information at
-        its estimates (J = H), and the gap between the two fits, in the coordinates of _selection.bases."""
+    def _cml_close_fit_parts(X, K, b_rsm, b_pcm, hessian=False, Ks=None, A0=None, E=None):
+        """close_fit_parts for the CML likelihood ratio test of RSM within PCM (or, with Ks, A0 and E, of any
+        smaller model within a larger one; see _compare_nested): the larger model's conditional information at its
+        estimates (J = H), and the gap between the two fits, in the coordinates [A0, E] (_selection.bases)."""
         from raschpy import _esf, _selection
 
         Xa = np.asarray(X, float)
         I = Xa.shape[1]
-        _, _, Hs = _esf.cond_loglik(Xa, [b_pcm[i * K:(i + 1) * K] for i in range(I)], hessian=True)
-        A0, E = _selection.bases(I, K)
+        Ks = [int(K)] * I if Ks is None else [int(k) for k in Ks]
+        off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
+        _, _, Hs = _esf.cond_loglik(Xa, [b_pcm[off[i]:off[i + 1]] for i in range(I)], hessian=True)
+        if A0 is None:
+            A0, E = _selection.bases(I, K)
         B = np.hstack([A0, E])
         H = -(B.T @ Hs @ B)
         gap = np.linalg.lstsq(B, b_pcm - b_rsm, rcond=None)[0]
@@ -3166,7 +3269,7 @@ class Rasch:
         return (*out, H) if hessian else out
 
     @staticmethod
-    def _delta_unit(b_rsm, I, K, delta_units, needed):
+    def _delta_unit(b_rsm, I, K, delta_units, needed, Ks=None, patterns=None):
         """(logits per unit, units) for delta, min_effect and Delta-hat: 1 for 'logits'; for 'width', the median of
         RSM's category widths (the gaps between consecutive shared thresholds). If the widths are unusable (maximum
         score 1, or disordered thresholds), an error when a unit is needed, else logits."""
@@ -3174,12 +3277,26 @@ class Rasch:
             raise ValueError("delta_units must be 'logits' or 'width'.")
         if delta_units == "logits":
             return 1.0, "logits"
-        tau = np.asarray(b_rsm, float).reshape(I, K)[0]
-        widths = np.diff(tau - tau.mean())
-        if K >= 2 and (widths > 0).all():
+        if patterns is None:
+            tau = np.asarray(b_rsm, float).reshape(I, K)[0]
+            widths = np.diff(tau - tau.mean())
+            Kw = K
+        else:
+            # grouped rating scales: the category widths of the smaller model's shared patterns, each pattern once
+            off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
+            b = np.asarray(b_rsm, float)
+            widths = np.concatenate([np.diff(b[off[i]:off[i + 1]]) for i in patterns]) if len(patterns) else np.zeros(0)
+            Kw = 2 if len(widths) else 1
+        if Kw >= 2 and len(widths) and (widths > 0).all():
+            return float(np.median(widths)), "width"
+        if patterns is not None and len(widths) and np.median(widths) > 0:
+            # several patterns: their median width, a disordered pattern among them allowed
             return float(np.median(widths)), "width"
         if needed:
-            why = ("the maximum score is 1, so there are no category widths" if K < 2 else
+            why = ("the maximum score is 1, so there are no category widths" if Kw < 2 else
+                   f"the median category width of the smaller model's patterns is not positive (category widths "
+                   f"{np.round(widths, 2).tolist()})"
+                   if patterns is not None else
                    f"RSM's thresholds are disordered (category widths {np.round(widths, 2).tolist()})")
             raise ValueError(f"delta_units='width': {why}; use delta_units='logits'.")
         return 1.0, "logits"
@@ -5125,7 +5242,7 @@ class Rasch:
             self._cml_hessian = H
         return H
 
-    def _cml_drop_items(self, Ks, per_item_categories=True, keep_unused=False):
+    def _cml_drop_items(self, Ks, per_item_categories=True, keep_unused=False, screen=None):
         """
         Before a CML fit (SLM, PCM, RSM): remove the items whose CML estimates
         do not exist (_esf.screen_items), with one UserWarning. They go to
@@ -5135,13 +5252,17 @@ class Rasch:
         With keep_unused=True (unused_categories='null'), items are not dropped for an unused category;
         self._cml_used is set to {item: boolean array over its categories, used among the persons who
         contribute}.
+        screen (optional): a function (X, Ks) -> (keep, reasons) used instead of _esf.screen_items (PCM with
+        scale_groups, whose items may leave a category unused that another item in the group uses).
         """
         from raschpy import _esf
 
         names = list(self.item_names)
         X = np.array(self.responses.loc[:, names], dtype=np.float64)
-        out = _esf.screen_items(
-            X, Ks, per_item_categories=per_item_categories, keep_unused=keep_unused
+        out = (
+            screen(X, Ks)
+            if screen is not None
+            else _esf.screen_items(X, Ks, per_item_categories=per_item_categories, keep_unused=keep_unused)
         )
         keep, reasons = out[0], out[1]
         self._cml_used = (
@@ -5299,7 +5420,20 @@ class Rasch:
                 S[start : start + Ks[c], col : col + Ks[c]] = np.eye(Ks[c])
                 col += Ks[c]
             start += Ks[c]
-        A1 = np.hstack([A0a, S @ _rcl.zero_sum_basis(S.shape[1])])
+        groups = getattr(pooled, "scale_groups", None)
+        if scope != "item" and groups:
+            # grouped rating scales: the focal group's locations and each block's threshold pattern (a group's
+            # shared pattern once) free, less their common shift
+            cn = [names[c] for c in common]
+            kept = {g: [n for n in v if n in set(cn)] for g, v in groups.items()}
+            D = type(pooled)._scale_group_design(cn, [Ks[c] for c in common], {g: v for g, v in kept.items() if v})
+            S = np.zeros((sum(Ka), D.shape[1]))
+            S[off[-1]:, :] = D
+            A1 = np.hstack([A0a, S])
+            df_full = D.shape[1]
+        else:
+            A1 = np.hstack([A0a, S @ _rcl.zero_sum_basis(S.shape[1])])
+            df_full = S.shape[1] - 1
         solver = getattr(pooled, "_cml_solver", None)
         # PCM's CML ridge: the pooled fit's penalty on the shared parameters; the focal shifts unpenalised
         Pb = getattr(pooled, "_cml_Pb", None)
@@ -5311,7 +5445,107 @@ class Rasch:
         f0 = _esf.fit_cml(Xa, A0a, b0a, Ka, solver=solver, penalty=Q0)
         f1 = _esf.fit_cml(Xa, A1, b0a, Ka, solver=solver, penalty=Q1)
         LR = max(0.0, 2.0 * (f1["ll"] - f0["ll"]))
-        return LR, S.shape[1] - 1, bool(f0["converged"] and f1["converged"])
+        return LR, df_full, bool(f0["converged"] and f1["converged"])
+
+    def _composite_dif_free_design(self, names, Ks):
+        """The free directions of the model's uncentred thresholds (stacked item by item) for these items, for
+        dif_test()'s composite tests: every threshold free less the common shift (SLM, PCM; RSM and grouped rating
+        scales override)."""
+        from raschpy import _rcl
+
+        return _rcl.zero_sum_basis(int(sum(Ks)))
+
+    def _composite_dif_penalty(self, names, Ks):
+        """The ridge penalty matrix on the stacked uncentred thresholds of dif_test()'s composite fits (PCM's
+        ridge at the object's weight), or None."""
+        return None
+
+    def _composite_dif_data(self, ref_idx, focal_idx):
+        """dif_test()'s composite tests: (responses, item names, maximum scores, focal mask) of the reference and
+        focal persons on the items they responded to."""
+        resp = self._answered_items(self.responses.loc[ref_idx.append(focal_idx)])
+        names = list(resp.columns)
+        Ks = [int(k) for k in self._cml_max_scores(names)]
+        return resp.to_numpy(dtype=float), names, Ks, resp.index.isin(focal_idx)
+
+    def _composite_dif(self, X, names, Ks, focal, tested, scope="item", cpat=False, h0=None, free=()):
+        """
+        dif_test()'s likelihood ratio tests for 'cp-full-rcl' and 'cpat-rcl' estimates: a composite likelihood
+        ratio between nested fits of the pairwise conditional likelihood (_rcl.pcm_comparisons, CPAT's patterns
+        with cpat=True) to the combined reference and focal responses X (persons x names, maximum scores Ks;
+        focal a boolean mask of the focal persons). H0 is the pooled fit in the model's free directions
+        (_composite_dif_free_design); H1 adds, for the focal persons, a location shift on each item in tested
+        (scope='item'; several items: less their common shift, which the persons' totals leave unidentified) or
+        those items' thresholds free (scope='full', in the model's free directions), by moving the focal persons'
+        responses to the tested items to added columns. free: items whose focal location shift is free in both
+        fits (per-item tests: the items the anchor selection left out, so that, as for the Wald test, the groups
+        are linked through the anchors only). Both fits carry the object's ridge on the shared
+        parameters (_composite_dif_penalty), the shifts unpenalised. LR = 2 (cl_1 - cl_0), the composite
+        log-likelihoods unpenalised, referred to its null distribution, a weighted sum of chi-square(1) variables
+        with weights from the H1 fit's sensitivity and variability (Kent, 1982; _selection.composite_lr_core).
+        h0: a previous H0 fit to reuse (per-item tests). Returns dict(lr, df, p, converged, h0).
+        """
+        from raschpy import _rcl, _selection
+
+        X = np.asarray(X, float)
+        Ks = [int(k) for k in Ks]
+        A0 = self._composite_dif_free_design(list(names), Ks)
+        Pb = self._composite_dif_penalty(list(names), Ks)
+        fidx = [list(names).index(n) for n in free]
+        idx = [list(names).index(n) for n in tested] + fidx  # added columns: the tested items, then the free ones
+        nt = len(tested)
+        off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
+        Xa = np.hstack([X, np.full((len(X), len(idx)), np.nan)])
+        Xa[np.ix_(focal, np.arange(X.shape[1], X.shape[1] + len(idx)))] = X[np.ix_(focal, idx)]
+        Xa[np.ix_(focal, idx)] = np.nan
+        Ka = Ks + [Ks[i] for i in idx]
+        rows = np.concatenate([np.arange(off[i], off[i + 1]) for i in idx])
+        A0a = np.vstack([A0, A0[rows]])
+        n_dup, p0 = len(rows), A0.shape[0]
+
+        def shifts(cols):  # a location-shift column per added item in cols (positions among the added items)
+            S = np.zeros((n_dup, len(cols)))
+            start = np.concatenate([[0], np.cumsum([Ks[i] for i in idx])]).astype(int)
+            for j, c in enumerate(cols):
+                S[start[c] : start[c + 1], j] = 1.0
+            return S
+
+        if scope == "item":
+            St = shifts(range(nt))
+            if nt > 1 and not fidx:
+                St = St @ _rcl.zero_sum_basis(nt)
+        else:
+            Dt = self._composite_dif_free_design([names[i] for i in idx[:nt]], [Ks[i] for i in idx[:nt]])
+            St = np.zeros((n_dup, Dt.shape[1]))
+            St[: Dt.shape[0]] = Dt
+        Sf = shifts(range(nt, len(idx)))
+        pad = lambda S: np.vstack([np.zeros((p0, S.shape[1])), S])
+        A0f = np.hstack([A0a, pad(Sf)])  # H0: the free items' shifts only
+        A1 = np.hstack([A0f, pad(St)])
+        Pa = None
+        if Pb is not None:
+            Pa = np.zeros((sum(Ka), sum(Ka)))
+            Pa[:p0, :p0] = Pb
+        D, t, u = _rcl.pcm_comparisons(Xa, Ka, cpat)
+        if h0 is None:
+            if fidx:
+                f0 = _rcl.fit_pcm(Xa, Ka, np.zeros(sum(Ka)), Pa, cpat=cpat, A=A0f)
+            else:
+                f0 = _rcl.fit_pcm(X, Ks, np.zeros(sum(Ks)), Pb, cpat=cpat, A=A0)
+            # kept by item: the thresholds, and each free item's focal thresholds (H0's own layout varies by item)
+            astart = np.concatenate([[0], np.cumsum([Ks[i] for i in idx])]).astype(int) + p0
+            h0 = dict(b=f0["b"][:p0], converged=f0["converged"],
+                      dup={names[i]: f0["b"][astart[j]:astart[j + 1]] for j, i in enumerate(idx) if j >= nt} if fidx else {})
+        b0a = np.concatenate([h0["b"]] + [h0["dup"].get(names[i], h0["b"][off[i]:off[i + 1]]) for i in idx])
+        f1 = _rcl.fit_pcm(Xa, Ka, b0a, Pa, cpat=cpat, A=A1)
+        cl1 = _selection._ll(D, t, u, f1["b"])
+        cl0 = _selection._ll(D, t, u, b0a)
+        H = A1.T @ _selection._info(D, t, u, f1["b"]) @ A1
+        Sc = _rcl.pcm_person_scores(Xa, Ka, f1["b"], cpat) @ A1
+        J = np.cov(Sc, rowvar=False) * len(Xa)
+        res = _selection.composite_lr_core(2.0 * (cl1 - cl0), H, J, A0f.shape[1])
+        return dict(lr=res["statistic"], df=res["df"], p=res["p"], h0=h0,
+                    converged=bool(h0["converged"] and f1["converged"]))
 
     def _omnibus_h1_log_likelihood(self, group, pooled, persons, common_items):
         """
@@ -6915,7 +7149,13 @@ class Rasch:
             return [K] * I, _selection.bases(I, K)[0], lambda m: self._stacked(rsm=m, names=items, K=K)
         if isinstance(self, PCM):
             Ks = [int(k) for k in self.max_score_vector.loc[items]]
-            return Ks, _rcl.zero_sum_basis(sum(Ks)), lambda m: self._stacked(pcm=m, names=items)
+            groups = getattr(self, "scale_groups", None)
+            if groups:  # grouped rating scales: the free directions of their design
+                kept = {g: [n for n in v if n in items] for g, v in groups.items()}
+                Bm = PCM._scale_group_design(list(items), Ks, {g: v for g, v in kept.items() if v})
+            else:
+                Bm = _rcl.zero_sum_basis(sum(Ks))
+            return Ks, Bm, lambda m: self._stacked(pcm=m, names=items)
         return [1] * I, _rcl.zero_sum_basis(I), lambda m: m.items.reindex(items).to_numpy(float)
 
     def _composite_fits(self, src, groups, names, both, items):

@@ -13,8 +13,14 @@ from matplotlib import cm as cmx
 import seaborn as sns
 import matplotlib.patheffects as path_effects
 
-from raschpy.base import Rasch, _BootstrapWarnings, _save_table, _calibrate_on_demand
+from raschpy.base import Rasch, _BootstrapWarnings, _save_table, _calibrate_on_demand, _PrefixedAttrs
 from raschpy import _esf, _rcl
+
+
+class _ResolvedScaleGroups(dict):
+    """calibrate(scale_groups=) as resolved by the last fit (group name -> item names), kept in _calibrate_args for
+    refits. A refit on a subset of the items (e.g. global_fit()) keeps each group's items that are present and drops
+    groups left with none, without the checks a user's scale_groups gets."""
 
 
 class PCM(Rasch):
@@ -736,7 +742,9 @@ class PCM(Rasch):
         estimation=None,
         solver=None,
         unused_categories=None,
-        ridge="minimise_bias",
+        ridge=None,
+        scale_groups=None,
+        threshold_constant=None,
     ):
         """
         Estimate item thresholds by the full-pattern pairwise conditional
@@ -826,7 +834,8 @@ class PCM(Rasch):
             the ridge it has no finite CML estimates), with a UserWarning.
             None: 'ridge' when ridge > 0, else 'drop'. Applies to 'cml',
             'cp-full-rcl' and 'cpat-rcl'.
-        ridge : 'minimise_bias' or float, default 'minimise_bias'
+        ridge : None, 'minimise_bias' or float, default None
+            None: 'minimise_bias'.
             estimation='cml', 'cp-full-rcl' and 'cpat-rcl': a penalty on each item's centred thresholds
             (its threshold pattern), pulling them towards the mean pattern of
             the items with the same maximum score, with weight ridge; plus a
@@ -848,6 +857,44 @@ class PCM(Rasch):
             'cp-full-rcl' and 'cpat-rcl', whose composite likelihoods count each response in
             many pairs, the weights are on a larger scale: 'minimise_bias' is
             17.14 * S ** -0.808 * K ** -0.051 and the group-width weight 3.
+            With scale_groups the ridge applies to the items in no group only,
+            as it would in a PCM of those items (its 'minimise_bias' weight
+            from their PAIR thresholds); the groups are not penalised, so with
+            every item in a group there is no ridge.
+        scale_groups : None, 'max_score', dict or pandas.Series, default None
+            Grouped rating scales (estimation='cml' or 'cp-full-rcl'): the
+            items in a group share their centred thresholds (one threshold
+            pattern per group, each item keeping its own location); items in
+            no group keep their own thresholds, as in PCM. All items in one
+            group is the rating scale model. 'max_score': one group per
+            maximum score, named 'Max score 2', 'Max score 3', .... A dict,
+            group name -> items, each a list of item names and/or positions
+            given as range or slice objects (0-based, end excluded, as iloc:
+            range(0, 5) is the first five items), or a single range or slice:
+            {'Physical': ['Walk', 'Climb', 'Lift'], 'Social': range(3, 5)}.
+            Plain integers are item names, not positions. A pandas Series,
+            item -> group name, e.g. a column of an item information table;
+            NaN means no group. Items in a group must have the same maximum
+            score. A group of one item is not a shared scale: its item is in
+            no group (with a UserWarning), and if no group has two or more
+            items a ValueError is raised (the fit would be PCM). A category no item in a group uses (among the persons with
+            a non-extreme total) raises a ValueError: collapse it. With
+            estimation='cp-full-rcl', each group's comparisons are smoothed
+            as in RSM: constant / K on the observed comparisons of the group's
+            item pairs whose two thresholds have the same number and
+            threshold_constant on those whose numbers are adjacent, with
+            constant=None giving RSM's rule from the group's persons (those
+            responding to any of its items), items and maximum score K
+            (scale_group_constants); comparisons involving an item in no
+            group, or items in different groups, are not smoothed, as in
+            PCM. So one group of all items gives RSM's estimates, and the
+            items in no group are fitted as in PCM. The PAIR start then uses
+            constant=None.
+        threshold_constant : float or None, default None
+            scale_groups with estimation='cp-full-rcl' only (ignored
+            otherwise, with a UserWarning): the smoothing constant on each
+            group's comparisons with adjacent threshold numbers, as RSM's.
+            None: 0.03 with constant=None, else constant.
 
         Attributes set
         --------------
@@ -878,6 +925,17 @@ class PCM(Rasch):
             ``constant=None``; ``None`` when an explicit constant is given.
         null_persons : pandas.Index
             Persons dropped prior to calibration due to entirely missing data.
+        scale_groups : dict or None
+            With scale_groups: {group name: [item names]} as fitted (after any
+            items were dropped); None otherwise.
+        scale_group_thresholds : pandas.DataFrame or None
+            With scale_groups: each group's shared centred thresholds (groups x
+            thresholds); None otherwise.
+        scale_group_constants : pandas.DataFrame or None
+            scale_groups with estimation='cp-full-rcl': per group, the
+            smoothing constants used ('Item constant', before division by
+            the maximum score, as RSM's constant, and 'Threshold constant');
+            None otherwise.
         ridge : float
             estimation='cml': the ridge weight used (0 for plain CML); also in
             convergence, with the weak group-width penalty's weight.
@@ -892,8 +950,25 @@ class PCM(Rasch):
             raise ValueError(
                 f"estimation must be 'pair', 'cml', 'cp-full-rcl' or 'cpat-rcl', got {estimation!r}."
             )
-        ridge_setting = self._check_ridge(ridge, estimation)
+        groups = self._parse_scale_groups(scale_groups)
+        if groups and estimation not in ("cml", "cp-full-rcl"):
+            raise ValueError(
+                f"scale_groups needs estimation='cml' or 'cp-full-rcl', got estimation={estimation!r} "
+                f"(grouped rating scales are fitted only by these)."
+            )
+        ridge_setting = self._check_ridge("minimise_bias" if ridge is None else ridge, estimation)
+        if threshold_constant is not None and not (groups and estimation == "cp-full-rcl"):
+            warnings.warn(
+                "threshold_constant applies to scale_groups with estimation='cp-full-rcl' only and is ignored.",
+                UserWarning,
+                stacklevel=2,
+            )
         unused_passed = unused_categories
+        if groups and unused_categories == "null":
+            raise ValueError(
+                "unused_categories='null' is not available with scale_groups; use 'drop' (the default without "
+                "the ridge) or 'ridge'."
+            )
         if unused_categories is None:
             unused_categories = (
                 "ridge" if estimation != "pair" and ridge_setting != 0 else "drop"
@@ -923,8 +998,16 @@ class PCM(Rasch):
             solver=solver,
             unused_categories=unused_passed,
             ridge=ridge,
+            scale_groups=_ResolvedScaleGroups(groups) if groups else None,
+            threshold_constant=threshold_constant,
         )
         self.estimation = estimation
+        self._scale_groups_request = groups
+        self.scale_groups = self.scale_group_thresholds = self.scale_group_constants = None
+        self._scale_group_A = None
+        self._scale_group_constant_request = (constant, threshold_constant)
+        if groups and estimation != "pair":
+            constant = None  # the PAIR start; the groups' smoothing constants are resolved in _calibrate_rcl
         if estimation != "cml":  # a CML fit's notes do not describe this fit
             for name in ("cml_dropped_responses", "cml_unused_categories"):
                 self.__dict__.pop(name, None)
@@ -1035,14 +1118,381 @@ class PCM(Rasch):
         elif estimation in ("cp-full-rcl", "cpat-rcl"):
             self._calibrate_rcl()
 
+    def _parse_scale_groups(self, scale_groups):
+        """
+        calibrate(scale_groups=) -> {group name: [item names, in data order]} (None for no groups), checked:
+        'max_score' (one group per maximum score); a dict, group name -> item names and/or positions (range or
+        slice objects, 0-based, end excluded; anything else is an item name); or a pandas Series, item -> group
+        name (NaN: no group). Raises ValueError for an unknown item, a position past the last item, an item in
+        more than one group (or twice in one), an empty group, a group mixing declared maximum scores, or an
+        unsupported type; warns for a group of one item (it is an ordinary PCM item).
+        """
+        if scale_groups is None:
+            return None
+        names = list(self.item_names)
+        Kv = self.max_score_vector.reindex(names)
+        if isinstance(scale_groups, _ResolvedScaleGroups):  # a refit: keep what is present
+            present = set(names)
+            out = {g: [n for n in items if n in present] for g, items in scale_groups.items()}
+            return {g: items for g, items in out.items() if items} or None
+        if isinstance(scale_groups, str):
+            if scale_groups != "max_score":
+                raise ValueError(
+                    f"scale_groups must be 'max_score', a dict (group name -> items) or a pandas Series "
+                    f"(item -> group name), got {scale_groups!r}."
+                )
+            groups = {
+                f"Max score {int(K)}": [n for n in names if int(Kv[n]) == int(K)]
+                for K in sorted(set(int(k) for k in Kv))
+            }
+        elif isinstance(scale_groups, pd.Series):
+            unknown = [i for i in scale_groups.index if i not in Kv.index]
+            if unknown:
+                raise ValueError(
+                    f"scale_groups: {len(unknown)} item(s) in the Series index are not in the data: "
+                    f"{', '.join(map(str, unknown[:10]))}{' ...' if len(unknown) > 10 else ''}."
+                )
+            groups = {}
+            for n in names:
+                if n in scale_groups.index and pd.notna(scale_groups[n]):
+                    groups.setdefault(scale_groups[n], []).append(n)
+        elif isinstance(scale_groups, dict):
+            I = len(names)
+            groups = {}
+            for g, spec in scale_groups.items():
+                if isinstance(spec, (range, slice)):
+                    spec = [spec]
+                if not isinstance(spec, (list, tuple, pd.Index, np.ndarray)):
+                    raise ValueError(
+                        f"scale_groups[{g!r}] must be a list of item names and/or positions (range or slice "
+                        f"objects), or a single range or slice; got {type(spec).__name__}."
+                    )
+                members = []
+                for e in spec:
+                    if isinstance(e, (range, slice)):
+                        if isinstance(e, slice):
+                            if e.step is not None and e.step < 1:
+                                raise ValueError(f"scale_groups[{g!r}]: slice step must be positive, got {e!r}.")
+                            start = 0 if e.start is None else e.start
+                            stop = I if e.stop is None else e.stop
+                            e = range(start, stop, 1 if e.step is None else e.step)
+                        if len(e) and (min(e) < 0 or max(e) >= I):
+                            raise ValueError(
+                                f"scale_groups[{g!r}]: positions {e.start} to {e.stop - 1} run past the items "
+                                f"(positions 0 to {I - 1}; ranges and slices are 0-based, end excluded)."
+                            )
+                        members += [names[k] for k in e]
+                    elif e in Kv.index:
+                        members.append(e)
+                    else:
+                        hint = (
+                            " Integers are read as item names; give positions as range() or slice()."
+                            if isinstance(e, (int, np.integer)) and not isinstance(e, bool)
+                            else ""
+                        )
+                        raise ValueError(f"scale_groups[{g!r}]: item {e!r} is not in the data.{hint}")
+                twice = sorted({n for n in members if members.count(n) > 1}, key=names.index)
+                if twice:
+                    raise ValueError(
+                        f"scale_groups[{g!r}] lists {', '.join(map(str, twice))} more than once."
+                    )
+                if not members:
+                    raise ValueError(f"scale_groups[{g!r}] has no items.")
+                groups[g] = sorted(members, key=names.index)
+        else:
+            raise ValueError(
+                f"scale_groups must be 'max_score', a dict (group name -> items) or a pandas Series "
+                f"(item -> group name), got {type(scale_groups).__name__}."
+            )
+        seen = {}
+        for g, items in groups.items():
+            for n in items:
+                seen.setdefault(n, []).append(g)
+        multi = {n: gs for n, gs in seen.items() if len(gs) > 1}
+        if multi:
+            shown = "; ".join(f"{n} ({', '.join(map(str, gs))})" for n, gs in list(multi.items())[:10])
+            raise ValueError(f"scale_groups: items in more than one group: {shown}.")
+        for g, items in groups.items():
+            Ks = {}
+            for n in items:
+                Ks.setdefault(int(Kv[n]), []).append(n)
+            if len(Ks) > 1:
+                shown = "; ".join(f"{', '.join(map(str, its))} ({K})" for K, its in sorted(Ks.items()))
+                raise ValueError(
+                    f"scale_groups: group {g!r} mixes maximum scores: {shown}. Items in a group share their "
+                    f"thresholds, so they must have the same maximum score: split the group, or use "
+                    f"scale_groups='max_score'."
+                )
+        clash = [g for g, items in groups.items() if g in Kv.index and g not in items]
+        if clash:
+            raise ValueError(
+                f"scale_groups: group name(s) {', '.join(map(str, clash))} are also names of items outside the group; "
+                f"tables label items in no group by their own names, so choose other group names."
+            )
+        return self._drop_single_item_groups(groups, stacklevel=4)
+
+    @staticmethod
+    def _drop_single_item_groups(groups, stacklevel=3, after=""):
+        """scale_groups without its groups of one item (each such item is then in no group, fitted as in PCM),
+        with a UserWarning naming them; a ValueError if no group has two or more items (the fit would be PCM)."""
+        single = [g for g, items in groups.items() if len(items) == 1]
+        kept = {g: items for g, items in groups.items() if len(items) > 1}
+        if not kept:
+            raise ValueError(
+                f"scale_groups: no scale group has more than one item{after}, so the fit would be PCM: calibrate "
+                f"without scale_groups."
+            )
+        if single:
+            warnings.warn(
+                f"scale_groups: {len(single)} group(s) with one item{after} "
+                f"({', '.join(map(str, single[:10]))}{' ...' if len(single) > 10 else ''}): a group of one item "
+                f"is not a shared scale, so its item is in no group, fitted as in PCM.",
+                UserWarning,
+                stacklevel=stacklevel,
+            )
+        return kept
+
+    @staticmethod
+    def _scale_group_design(names, Ks, groups):
+        """Orthonormal design A of the stacked uncentred thresholds b = A theta under grouped rating scales: a
+        location per item; a shared centred threshold pattern per group; each ungrouped item's own centred
+        pattern; with the common shift of all thresholds removed (the likelihoods depend on differences only)."""
+        p = int(sum(Ks))
+        off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
+        pos = {n: i for i, n in enumerate(names)}
+        cols = []
+        for i in range(len(names)):
+            v = np.zeros(p)
+            v[off[i] : off[i + 1]] = 1.0
+            cols.append(v)
+        grouped = {n for items in groups.values() for n in items}
+        blocks = [[pos[n] for n in items] for items in groups.values()]
+        blocks += [[pos[n]] for n in names if n not in grouped]
+        for block in blocks:
+            K = int(Ks[block[0]])
+            for k in range(K - 1):  # zero-sum patterns e_k - e_{K-1}
+                v = np.zeros(p)
+                for i in block:
+                    v[off[i] + k] += 1.0
+                    v[off[i] + K - 1] -= 1.0
+                cols.append(v)
+        A = np.array(cols).T
+        A = A - A.mean(axis=0)
+        U, sv, _ = np.linalg.svd(A, full_matrices=False)
+        return U[:, sv > 1e-9 * sv[0]]
+
+    def _scale_group_screen(self, groups, drop_unused):
+        """screen function for _cml_drop_items() under scale_groups: connectivity as _esf.screen_items(); an
+        ungrouped item with a category unused by the persons who contribute (at least two responses, total
+        neither 0 nor the maximum) is dropped when drop_unused (unused_categories='drop'), as in PCM, and
+        otherwise kept for the ridge, which acts on the ungrouped items only, unless the ridge cannot reach it
+        (no other ungrouped item with its maximum score, the ungrouped items all sharing that maximum score,
+        and the item using more than two categories); a category unused by every item of a group raises a
+        ValueError (its threshold is not identified). Returns (keep, reasons, used), used {item index: boolean
+        array over its categories}."""
+        member = {n: g for g, items in groups.items() for n in items}
+
+        def reachable(i, idx, Ks, used):
+            free = [j for j in idx if names_[j] not in member]
+            return (any(j != i and Ks[j] == Ks[i] for j in free) or len({int(Ks[j]) for j in free}) > 1
+                    or int(used[i].sum()) <= 2)
+
+        names_ = list(self.item_names)
+
+        def screen(X, Ks):
+            names = names_
+            Ks = np.asarray(Ks).astype(int)
+            keep, reasons = _esf.screen_items(X, Ks, per_item_categories=False)[:2]
+            while True:
+                idx = np.flatnonzero(keep)
+                Z = X[:, idx]
+                obs = ~np.isnan(Z)
+                tot = np.where(obs, Z, 0).sum(1)
+                mx = (obs * Ks[idx]).sum(1)
+                contrib = (obs.sum(1) >= 2) & (tot > 0) & (tot < mx)
+                used = {}
+                for i in idx:
+                    x = X[contrib, i]
+                    x = x[~np.isnan(x)].astype(int)
+                    used[i] = np.bincount(x, minlength=Ks[i] + 1)[: Ks[i] + 1] > 0
+                changed = False
+                for i in idx:
+                    if names[i] not in member and not used[i].all() and (
+                        drop_unused or not reachable(i, idx, Ks, used)
+                    ):
+                        keep[i] = False
+                        reasons[i] = f"unused category {int(np.flatnonzero(~used[i])[0])}"
+                        changed = True
+                        break
+                if not changed:
+                    break
+            for g, items in groups.items():
+                ii = [names.index(n) for n in items if keep[names.index(n)]]
+                if not ii:
+                    continue
+                pooled = np.logical_or.reduce([used[i] for i in ii])
+                if not pooled.all():
+                    cats = ", ".join(str(int(k)) for k in np.flatnonzero(~pooled))
+                    raise ValueError(
+                        f"scale_groups: no item in group {g!r} has responses in category {cats} among the persons "
+                        f"with a non-extreme total, so the group's thresholds next to it are not identified. "
+                        f"Collapse the category (rescore the group's items) or collect more data."
+                    )
+            return keep, reasons, used
+
+        return screen
+
+    def _apply_scale_groups(self, groups, dropped):
+        """After the item screen: the groups restricted to the kept items (a group left with none is removed,
+        with a UserWarning); sets self.scale_groups."""
+        names = set(self.item_names)
+        kept = {g: [n for n in items if n in names] for g, items in groups.items()}
+        gone = [g for g, items in kept.items() if not items]
+        if gone:
+            warnings.warn(
+                f"scale_groups: group(s) {', '.join(map(str, gone))} lost all their items to the item screen "
+                f"(see convergence['dropped_items']) and were removed.",
+                UserWarning,
+                stacklevel=4,
+            )
+        kept = {g: items for g, items in kept.items() if items}
+        self.scale_groups = self._drop_single_item_groups(kept, stacklevel=5, after=" after the item screen")
+        return self.scale_groups
+
+    def _scale_group_blocks(self):
+        """[(label, [items])] in item order: each scale group (labelled by its name, at its first item) and each
+        item in no group (labelled by its own name)."""
+        member = {n: g for g, items in (getattr(self, "scale_groups", None) or {}).items() for n in items}
+        blocks, done = [], set()
+        for n in self.item_names:
+            if n in member:
+                g = member[n]
+                if g not in done:
+                    done.add(g)
+                    blocks.append((g, list(self.scale_groups[g])))
+            else:
+                blocks.append((n, [n]))
+        return blocks
+
+    def _scale_group_threshold_fit(self, dt, dexp, dvar, dkur, dres, dstd, dcount, pld):
+        """With scale_groups: self.scale_group_threshold_fit, the threshold fit statistics of each scale group
+        pooled over its items as RSM pools over all items (sums of the per-item components; an item in no group is
+        its own block, with its own statistics), rows (label, threshold); None otherwise."""
+        if not getattr(self, "scale_groups", None):
+            self.scale_group_threshold_fit = None
+            return
+        ss2 = float((pld**2).sum())
+        rows, index = [], []
+        for label, items in self._scale_group_blocks():
+            for k in range(1, int(self.max_score_vector[items[0]]) + 1):
+                r2 = sum(float((dres[i][k] ** 2).sum()) for i in items)
+                var = sum(float(dvar[i][k].sum()) for i in items)
+                cnt = sum(int(dcount[i][k]) for i in items)
+                z2 = sum(float((dstd[i][k] ** 2).sum()) for i in items)
+                outfit = z2 / cnt if cnt > 0 else np.nan
+                infit = r2 / var if var > 0 else np.nan
+                oq = (
+                    sum(float((dkur[i][k] / dvar[i][k] ** 2).sum()) for i in items) / cnt**2 - 1 / cnt
+                    if cnt > 0 else np.nan
+                ) ** 0.5
+                iq = (
+                    sum(float((dkur[i][k] - dvar[i][k] ** 2).sum()) for i in items) / var**2 if var > 0 else np.nan
+                ) ** 0.5
+                pm_num = sum(float(((dt[i][k] - dt[i][k].mean()) * pld).sum()) for i in items)
+                pm_den = (sum(float(((dt[i][k] - dt[i][k].mean()) ** 2).sum()) for i in items) * ss2) ** 0.5
+                ex = {i: dexp[i][k] - dexp[i][k].mean() for i in items if dexp[i][k].count() > 0}
+                epm_num = sum(float((ex[i] * pld).sum()) for i in ex)
+                epm_den = (sum(float(((ex[i] ** 2) + dvar[i][k]).sum()) for i in ex) * ss2) ** 0.5
+                rcount = sum(int(dres[i][k].count()) for i in items)
+                d_num = sum(
+                    float(((self.persons - self.thresholds_uncentred.loc[i].dropna().iloc[k - 1]) * dres[i][k]).sum())
+                    for i in items
+                )
+                d_den = sum(
+                    float((dvar[i][k] * (self.persons - self.thresholds_uncentred.loc[i].dropna().iloc[k - 1]) ** 2).sum())
+                    for i in items
+                )
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    rows.append({
+                        "Infit MS": infit,
+                        "Infit Z": ((infit ** (1 / 3)) - 1) * (3 / iq) + (iq / 3),
+                        "Outfit MS": outfit,
+                        "Outfit Z": ((outfit ** (1 / 3)) - 1) * (3 / oq) + (oq / 3),
+                        "Discrim": 1 + d_num / d_den if d_den else np.nan,
+                        "PM corr": pm_num / pm_den if pm_den else np.nan,
+                        "Exp PM corr": epm_num / epm_den if epm_den else np.nan,
+                        "RMSR": (r2 / rcount) ** 0.5 if rcount else np.nan,
+                    })
+                index.append((label, k))
+        self.scale_group_threshold_fit = pd.DataFrame(
+            rows, index=pd.MultiIndex.from_tuples(index, names=["Scale group", "Threshold"])
+        )
+
+    def _scale_group_centred_se(self, interval):
+        """{label: (se, low, high)} of each block's shared centred thresholds (an item in no group, or every item
+        without scale_groups: its own centred thresholds); None for a block whose thresholds carry unused-category
+        markers or when no standard errors are stored. Analytic standard errors from se_covariance (the contrast b_k - mean(b) of the
+        block's first item; the same for every item in a group); bootstrap ones from the centred draws. low/high are
+        None when interval is None."""
+        out = {}
+        z = self._se_quantile(interval)
+        boot = getattr(self, "threshold_bootstrap", None)
+        V_all = getattr(self, "se_covariance", None)
+        for label, items in self._scale_group_blocks():
+            i = items[0]
+            K = int(self.max_score_vector[i])
+            est = self.thresholds.loc[i].dropna().to_numpy(float)
+            if len(est) != K or not np.all(np.isfinite(est)) or (not boot and V_all is None):
+                out[label] = None  # unused-category markers, or no stored standard errors: left as they are
+                continue
+            if boot:
+                draws = boot[i].to_numpy(float)
+                draws = draws - draws.mean(axis=1, keepdims=True)
+                se = draws.std(axis=0)
+                lo = hi = None
+                if interval is not None:
+                    lo = np.percentile(draws, (1 - interval) * 50, axis=0)
+                    hi = np.percentile(draws, (1 + interval) * 50, axis=0)
+            else:
+                V = V_all.loc[i, i].to_numpy(float)
+                if not np.all(np.isfinite(V)):
+                    out[label] = None
+                    continue
+                L = np.eye(K) - 1.0 / K
+                se = np.sqrt(np.clip(np.diag(L @ V @ L.T), 0, None))
+                lo = hi = None
+                if z is not None:
+                    lo, hi = est - z * se, est + z * se
+            out[label] = (se, lo, hi)
+        return out
+
+    def _store_scale_group_thresholds(self):
+        """self.scale_group_thresholds: each group's shared centred thresholds (groups x thresholds)."""
+        if not getattr(self, "scale_groups", None):
+            self.scale_group_thresholds = None
+            return
+        width = int(self.max_score_vector.max())
+        rows = {}
+        for g, items in self.scale_groups.items():
+            thr = self.thresholds.loc[items[0]].dropna().to_numpy(float)
+            row = np.full(width, np.nan)
+            row[: len(thr)] = thr
+            rows[g] = row
+        tab = pd.DataFrame(rows).T
+        tab.columns = range(1, width + 1)
+        tab.index.name = "Scale group"
+        self.scale_group_thresholds = tab
+
     def _calibrate_rcl(self):
         """'cp-full-rcl' (or 'cpat-rcl') thresholds from the PAIR estimates (_rcl.fit_pcm, with the ridge: RCL_RIDGE_RULE for
         'minimise_bias', RCL_RIDGE_GROUP_WIDTHS), centred to mean 0, with self.convergence; items without finite
         estimates are removed first (unused_categories='drop', or ridge=0), with a UserWarning."""
         mode = getattr(self, "_cml_unused", "drop")
+        groups = getattr(self, "_scale_groups_request", None)
         dropped = self._cml_drop_items(
             self.max_score_vector.reindex(self.item_names).to_numpy(),
             keep_unused=mode == "ridge",
+            screen=self._scale_group_screen(groups, mode == "drop") if groups else None,
         )
         names = list(self.item_names)
         if dropped:
@@ -1052,7 +1502,13 @@ class PCM(Rasch):
         b0 = np.concatenate(
             [self.thresholds_uncentred.loc[n].dropna().values.astype(float) for n in names]
         )
-        fit = self._rcl_fit(X, Ks, b0, getattr(self, "_ridge_setting", 0.0), cpat=self.estimation == "cpat-rcl")
+        A = smooth = Pw = None
+        if groups:
+            A = self._scale_group_design(names, Ks, self._apply_scale_groups(groups, dropped))
+            smooth, Pw = self._scale_group_smoothing(names, Ks, X)
+        self._scale_group_A = A
+        fit = self._rcl_fit(X, Ks, b0, getattr(self, "_ridge_setting", 0.0), cpat=self.estimation == "cpat-rcl", A=A,
+                            smooth=smooth, Pw=Pw)
         self._rcl_state = fit
         if self.estimation == "cpat-rcl":
             # CPAT compares threshold k of one item with thresholds k - 1, k and k + 1 of another only
@@ -1068,7 +1524,7 @@ class PCM(Rasch):
                     UserWarning,
                     stacklevel=3,
                 )
-        self.no_data_parameters = self._no_data_parameters(names, Ks) if mode == "ridge" and self.ridge > 0 else {}
+        self.no_data_parameters = self._ungrouped_no_data_parameters(names, Ks, mode)
         self._cml_Pb = self._cml_penalty = None
         self._cml_marked, self.cml_unused_categories, self._cml_hessian = None, {}, None
         self.threshold_list = pd.Series(
@@ -1076,6 +1532,7 @@ class PCM(Rasch):
             index=[f"{n}_{k}" for n, K in zip(names, Ks) for k in range(1, K + 1)],
         )
         self._store_thresholds(fit["b"])
+        self._store_scale_group_thresholds()
         self.convergence = dict(
             iterations=fit["iterations"],
             converged=fit["converged"],
@@ -1094,17 +1551,103 @@ class PCM(Rasch):
                 stacklevel=3,
             )
 
-    def _rcl_fit(self, X, Ks, b0, setting, cpat=False):
-        """_rcl.fit_pcm with the 'cp-full-rcl' ridge for these data (CPAT's patterns with cpat=True, 'cpat-rcl');
-        sets self.ridge."""
-        self.ridge = self._resolve_ridge(setting, b0, Ks, rcl=True)
-        Pb = (
-            self._ridge_penalty(Ks, self.ridge, group_widths=self.RCL_RIDGE_GROUP_WIDTHS,
-                                two_used=self._two_categories_used(list(self.item_names)))
-            if self.ridge > 0
-            else None
+    def _ungrouped_positions(self, names):
+        """Positions in names of the items in no scale group (all of them without scale_groups)."""
+        member = {n for items in (getattr(self, "scale_groups", None) or {}).values() for n in items}
+        return [i for i, n in enumerate(names) if n not in member]
+
+    def _block_ridge(self, names, Ks, b0, setting, rcl):
+        """(ridge weight, penalty matrix Pb on the stacked uncentred thresholds or None): PCM's ridge
+        (_resolve_ridge, _ridge_penalty). With scale_groups, the ridge of a PCM of the items in no group (weight
+        from their PAIR thresholds), placed at their thresholds; the groups are not penalised (weight 0 with no
+        such item)."""
+        Ks = [int(k) for k in Ks]
+        b0 = np.asarray(b0, float)
+        free = self._ungrouped_positions(names)
+        gw = self.RCL_RIDGE_GROUP_WIDTHS if rcl else None
+        two = self._two_categories_used(list(names))
+        if len(free) == len(names):
+            ridge = self._resolve_ridge(setting, b0, Ks, rcl=rcl)
+            return ridge, (self._ridge_penalty(Ks, ridge, group_widths=gw, two_used=two) if ridge > 0 else None)
+        if not free:
+            return 0.0, None
+        off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
+        pos = np.concatenate([np.arange(off[i], off[i + 1]) for i in free])
+        Kf = [Ks[i] for i in free]
+        ridge = self._resolve_ridge(setting, b0[pos], Kf, rcl=rcl)
+        if ridge <= 0:
+            return ridge, None
+        Pb = np.zeros((off[-1], off[-1]))
+        Pb[np.ix_(pos, pos)] = self._ridge_penalty(
+            Kf, ridge, group_widths=gw, two_used=None if two is None else [two[i] for i in free]
         )
-        return _rcl.fit_pcm(X, Ks, b0, Pb, cpat=cpat)
+        return ridge, Pb
+
+    def _scale_group_smoothing(self, names, Ks, X):
+        """scale_groups with 'cp-full-rcl': RSM's regularisation within each group. Returns ((c_item, c_thr), Pw):
+        (I, I) smoothing constants for _rcl.fit_pcm (calibrate()'s constant and threshold_constant; constant=None:
+        RSM's rule from the persons responding to any of the group's items, its items and maximum score), zero for
+        other item pairs; and Pw, the penalty matrix on the stacked uncentred thresholds of RSM's thin-width ridge
+        (_rcl.width_ridges from the group's CPAT threshold patterns: a distance between adjacent thresholds with
+        fewer than THIN_COUNT patterns is pulled towards the mean of the group's other distances), with one
+        UserWarning naming those distances. Sets self.scale_group_constants."""
+        from raschpy.rsm import RSM
+
+        constant, threshold_constant = getattr(self, "_scale_group_constant_request", (None, None))
+        I = len(names)
+        Ci, Ct = np.zeros((I, I)), np.zeros((I, I))
+        off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
+        Pw = np.zeros((off[-1], off[-1]))
+        pos = {n: i for i, n in enumerate(names)}
+        rows, thin = {}, []
+        for g, items in self.scale_groups.items():
+            ii = [pos[n] for n in items]
+            K = int(Ks[ii[0]])
+            counts = _rcl.pattern_counts(X[None][:, :, ii], K)
+            rho = _rcl.width_ridges(counts[1], counts[2], K)
+            if np.any(rho):
+                # RSM's penalty sum_k rho_k (D_k - mean of the other widths)^2 = D' Q D on the group's widths
+                # D_k = b[i, k + 1] - b[i, k], the same for each of its items (taken at the first); Pb holds twice Q
+                R = np.zeros((K - 1, off[-1]))
+                for k in range(K - 1):
+                    R[k, off[ii[0]] + k + 1], R[k, off[ii[0]] + k] = 1.0, -1.0
+                Pw += 2.0 * R.T @ _rcl.width_penalty_matrix(rho) @ R
+                thin += [f"group {g!r}: thresholds {k + 1} and {k + 2}" for k in np.flatnonzero(rho)]
+            if constant is None:
+                n_g = int(self.responses[list(items)].notna().any(axis=1).sum())
+                c_item = RSM._default_constant(n_g, len(ii), K)
+            else:
+                c_item = float(constant)
+            if threshold_constant is not None:
+                c_thr = float(threshold_constant)
+            else:
+                c_thr = 0.03 if constant is None else float(constant)
+            Ci[np.ix_(ii, ii)], Ct[np.ix_(ii, ii)] = c_item / K, c_thr
+            rows[g] = {"Item constant": c_item, "Threshold constant": c_thr}
+        self.scale_group_constants = pd.DataFrame.from_dict(rows, orient="index")
+        self.scale_group_constants.index.name = "Scale group"
+        if thin:
+            warnings.warn(
+                f"scale_groups: the distance{'s' if len(thin) > 1 else ''} between "
+                f"{'; '.join(thin)} {'are' if len(thin) > 1 else 'is'} poorly informed: "
+                f"{'their' if len(thin) > 1 else 'its'} comparison patterns (k on two different items of the group, "
+                f"or k-1 on one and k+1 on another) are observed fewer than {_rcl.THIN_COUNT} times in total, so, as "
+                f"in RSM, {'they are' if len(thin) > 1 else 'it is'} pulled towards the mean of the group's other "
+                f"distances. Treat these thresholds with caution. Options: collapse sparsely used categories, or "
+                f"collect a larger or better-targeted sample.",
+                UserWarning,
+                stacklevel=4,
+            )
+        return (Ci, Ct), (Pw if np.any(Pw) else None)
+
+    def _rcl_fit(self, X, Ks, b0, setting, cpat=False, A=None, smooth=None, Pw=None):
+        """_rcl.fit_pcm with the 'cp-full-rcl' ridge for these data (CPAT's patterns with cpat=True, 'cpat-rcl');
+        A: the design of grouped rating scales (_scale_group_design), None for free thresholds; smooth, Pw: the
+        groups' smoothing constants and thin-width penalty (_scale_group_smoothing); sets self.ridge."""
+        self.ridge, Pb = self._block_ridge(list(self.item_names), Ks, b0, setting, rcl=True)
+        if Pw is not None:
+            Pb = Pw if Pb is None else Pb + Pw
+        return _rcl.fit_pcm(X, Ks, b0, Pb, cpat=cpat, A=A, smooth=smooth)
 
     def _rcl_covariance(self, small_sample=False):
         """(covariance, owner) of the 'cp-full-rcl' (or 'cpat-rcl') uncentred thresholds: the sandwich of the composite
@@ -1124,10 +1667,12 @@ class PCM(Rasch):
         it. Items whose CML estimates do not exist are removed first, with a UserWarning.
         """
         mode = getattr(self, "_cml_unused", "drop")
+        groups = getattr(self, "_scale_groups_request", None)
         keep_unused = mode in ("null", "ridge")
         dropped = self._cml_drop_items(
             self.max_score_vector.reindex(self.item_names).to_numpy(),
             keep_unused=keep_unused,
+            screen=self._scale_group_screen(groups, mode == "drop") if groups else None,
         )
         names = list(self.item_names)
         if dropped:
@@ -1145,7 +1690,12 @@ class PCM(Rasch):
             marks = np.concatenate(
                 [_esf.unused_category_offset(K, self._cml_used[n]) for n, K in zip(names, Ks)]
             )
-        if marks is None or np.all(marks == 0):
+        self._scale_group_A = None
+        if groups:
+            A = self._scale_group_design(names, list(Ks), self._apply_scale_groups(groups, dropped))
+            self._scale_group_A = A
+            offset, start = None, b0 - b0.mean()
+        elif marks is None or np.all(marks == 0):
             marks = None
             A = _rcl.zero_sum_basis(len(b0))
             offset, start = None, b0 - b0.mean()
@@ -1155,21 +1705,23 @@ class PCM(Rasch):
             A[free] = _rcl.zero_sum_basis(int(free.sum()))
             offset = np.where(free, 0.0, marks)
             start = np.where(free, b0 - b0[free].mean(), marks)
-        self.ridge = self._resolve_ridge(getattr(self, "_ridge_setting", 0.0), b0, Ks)
+        setting = getattr(self, "_ridge_setting", 0.0)
+        if marks is None:
+            self.ridge, self._cml_Pb = self._block_ridge(names, list(Ks), b0, setting, rcl=False)
+        else:
+            self.ridge = self._resolve_ridge(setting, b0, Ks)
+            self._cml_Pb = (
+                self._ridge_penalty(Ks, self.ridge, marks, two_used=self._two_categories_used(names))
+                if self.ridge > 0
+                else None
+            )
         if self.ridge > 0 and marks is None:
             # start from the ridge 'cp-full-rcl' estimates: the same maximum, reached faster
-            rcl_start = self._rcl_fit(X, list(Ks), b0, getattr(self, "_ridge_setting", 0.0))
-            self.ridge = self._resolve_ridge(getattr(self, "_ridge_setting", 0.0), b0, Ks)
+            rcl_start = self._rcl_fit(X, list(Ks), b0, setting, A=self._scale_group_A)
+            self.ridge = self._block_ridge(names, list(Ks), b0, setting, rcl=False)[0]
             if rcl_start["converged"]:
                 start = rcl_start["b"] - rcl_start["b"].mean()
-        self._cml_Pb = (
-            self._ridge_penalty(Ks, self.ridge, marks, two_used=self._two_categories_used(names))
-            if self.ridge > 0
-            else None
-        )
-        self.no_data_parameters = (
-            self._no_data_parameters(names, list(Ks)) if mode == "ridge" and self.ridge > 0 else {}
-        )
+        self.no_data_parameters = self._ungrouped_no_data_parameters(names, list(Ks), mode)
         self._cml_penalty = None if self._cml_Pb is None else A.T @ self._cml_Pb @ A
         fit = _esf.fit_cml(
             X,
@@ -1189,6 +1741,7 @@ class PCM(Rasch):
         self.cml_unused_categories = {}
         if marks is None:
             self._store_thresholds(fit["b"])
+            self._store_scale_group_thresholds()
         else:
             self._store_marked_thresholds(fit["b"], names, Ks, A)
             self.threshold_list[:] = self._cml_marked
@@ -1435,7 +1988,7 @@ class PCM(Rasch):
                     for n in names
                 ]
             )
-            A = _rcl.zero_sum_basis(len(b))
+            A = self._cml_design(len(b))
         V = _esf.cml_covariance(
             X,
             A,
@@ -1520,6 +2073,8 @@ class PCM(Rasch):
         X = np.array(self.responses.loc[:, names], dtype=np.float64)
         p, I = int(Ks.sum()), len(names)
         off = np.concatenate([[0], np.cumsum(Ks)])
+        if getattr(self, "scale_groups", None):
+            return self._cml_anchor_design_grouped(fixed, names, Ks, X, off)
         c, cols, L = np.zeros(p), [], np.zeros((I, p))
         mults = []
         for i, (n, K) in enumerate(zip(names, Ks)):
@@ -1560,6 +2115,44 @@ class PCM(Rasch):
             return pd.Series(L @ fin, index=names), pd.DataFrame(rows).T, L
 
         return X, A, c, b0, list(Ks), decode
+
+    def _cml_anchor_design_grouped(self, fixed, names, Ks, X, off):
+        """_cml_anchor_design with scale_groups: b = A theta + c, the locations of the items in fixed held at
+        their values (in c); free columns: a location for every other item, each group's shared threshold
+        pattern and each ungrouped item's own pattern (orthonormalised; the anchors fix the origin)."""
+        p, I = int(off[-1]), len(names)
+        member = {n: g for g, items in self.scale_groups.items() for n in items}
+        c, L, cols = np.zeros(p), np.zeros((I, p)), []
+        for i, n in enumerate(names):
+            L[i, off[i] : off[i + 1]] = 1.0 / Ks[i]
+            if n in fixed.index:
+                c[off[i] : off[i + 1]] = fixed[n]
+            else:
+                v = np.zeros(p)
+                v[off[i] : off[i + 1]] = 1.0
+                cols.append(v)
+        blocks = [[names.index(n) for n in items] for items in self.scale_groups.values()]
+        blocks += [[i] for i, n in enumerate(names) if n not in member]
+        for ii in blocks:
+            K = int(Ks[ii[0]])
+            for k in range(K - 1):
+                v = np.zeros(p)
+                for i in ii:
+                    v[off[i] + k], v[off[i] + K - 1] = 1.0, -1.0
+                cols.append(v)
+        A = np.array(cols).T
+        U, sv, _ = np.linalg.svd(A, full_matrices=False)
+        A = U[:, sv > 1e-9 * sv[0]]
+        b0 = np.concatenate(
+            [self.thresholds.loc[n].dropna().values.astype(float) + float(self.anchor_items[n]) for n in names]
+        )
+
+        def decode(b):
+            rows = {n: pd.Series(b[off[i] : off[i + 1]], index=range(1, int(K) + 1))
+                    for i, (n, K) in enumerate(zip(names, Ks))}
+            return pd.Series(L @ b, index=names), pd.DataFrame(rows).T, L
+
+        return X, A, c, b0, [int(k) for k in Ks], decode
 
     def _anchor_width_wald(self, offsets_by_item):
         """
@@ -1816,7 +2409,10 @@ class PCM(Rasch):
             anchors. If False, anchor_items is the translation (calibrated +
             translation constant). None (default): True for CML estimates
             (calibrate(estimation='cml')), else False; True with other
-            estimation methods raises a ValueError.
+            estimation methods raises a ValueError. With scale_groups, the
+            items in a group keep their shared threshold pattern (one group
+            of all items gives RSM's fit), and calibrate=True recalibrates
+            with the object's own settings, scale groups included.
 
         Attributes set
         --------------
@@ -1887,7 +2483,10 @@ class PCM(Rasch):
         if not isinstance(anchors, pd.Series):
             anchors = pd.Series(anchors)
 
-        if calibrate or not hasattr(self, "items"):
+        if calibrate and getattr(self, "scale_groups", None):
+            # a grouped fit: recalibrate with its own settings (scale groups, constants, ridge)
+            self.calibrate(**self._calibration_kw(constant=constant))
+        elif calibrate or not hasattr(self, "items"):
             self.calibrate(
                 constant=constant,
                 method=method,
@@ -2506,6 +3105,14 @@ class PCM(Rasch):
             self.central_high = None
         self._se_interval = interval
         self._apply_no_data_se(no_data_se, interval)
+
+    def _ungrouped_no_data_parameters(self, names, Ks, mode):
+        """no_data_parameters after a ridge fit with unused_categories='ridge': _no_data_parameters() for the items
+        the ridge acts on (with scale_groups, those in no group); empty otherwise."""
+        if mode != "ridge" or not self.ridge > 0:
+            return {}
+        free = self._ungrouped_positions(names)
+        return self._no_data_parameters([names[i] for i in free], [Ks[i] for i in free])
 
     def _no_data_parameters(self, names, Ks):
         """{item: dict(thresholds, widths, location)} for the parameters no data inform after a ridge fit with
@@ -3734,8 +4341,12 @@ class PCM(Rasch):
             Person outfit Z statistics.
         isi_central : float
             Item separation index based on central item locations (if test_stats).
-        isi_thresholds : float
-            Item separation index based on thresholds (if test_stats).
+        isi_thresholds : float or None
+            Item separation index based on thresholds (if test_stats); with
+            scale_groups, on the thresholds of the items in no group only
+            (a group's thresholds are shared, as in RSM, which reports no
+            threshold separation), None if every item is in a group; the
+            same for threshold_strata and threshold_reliability.
         item_strata : float
             Number of statistically distinct item strata (if test_stats).
         item_reliability : float
@@ -4158,6 +4769,10 @@ class PCM(Rasch):
             }
         )
         self.threshold_discrimination = 1 + diff_num / diff_den
+        self._scale_group_threshold_fit(
+            dich_thresh, dich_thresh_exp, dich_thresh_var, dich_thresh_kur, dich_residuals,
+            dich_std_residuals, dich_thresh_count, person_location_deviation,
+        )
 
         # --- Person fit ---
         self.csem_vector = 1.0 / (self.info_df.sum(axis=1) ** 0.5)
@@ -4207,11 +4822,22 @@ class PCM(Rasch):
             self.item_strata = (4 * self.isi_central + 1) / 3
             self.item_reliability = self.isi_central**2 / (1 + self.isi_central**2)
 
-            self.isi_thresholds = (thresh_flat.var() / (se_flat**2).mean() - 1) ** 0.5
-            self.threshold_strata = (4 * self.isi_thresholds + 1) / 3
-            self.threshold_reliability = self.isi_thresholds**2 / (
-                1 + self.isi_thresholds**2
-            )
+            # threshold separation: item-specific thresholds only (with scale_groups, the items in no group)
+            free = [self.responses.columns[i] for i in self._ungrouped_positions(list(self.responses.columns))]
+            if len(free) < len(self.responses.columns):
+                thresh_flat = np.concatenate(
+                    [self.thresholds_uncentred.loc[n].dropna().values for n in free]
+                ) if free else np.zeros(0)
+                se_flat = np.concatenate([self.threshold_se[n] for n in free]) if free else np.zeros(0)
+            self._test_thresholds = thresh_flat
+            if len(thresh_flat):
+                self.isi_thresholds = (thresh_flat.var() / (se_flat**2).mean() - 1) ** 0.5
+                self.threshold_strata = (4 * self.isi_thresholds + 1) / 3
+                self.threshold_reliability = self.isi_thresholds**2 / (
+                    1 + self.isi_thresholds**2
+                )
+            else:
+                self.isi_thresholds = self.threshold_strata = self.threshold_reliability = None
 
             self.psi = (
                 np.var(self.persons) - (self.rsem_vector**2).mean()
@@ -4289,7 +4915,16 @@ class PCM(Rasch):
         one fewer for each unused category)."""
         if getattr(self, "_cml_marked", None) is not None:
             return int(self._cml_A.shape[1])
+        if getattr(self, "_scale_group_A", None) is not None:
+            return int(self._scale_group_A.shape[1])
         return int(self.max_score_vector.reindex(self.item_names).sum()) - 1
+
+    def _cml_design(self, n_thresholds):
+        """The design A of the CML thresholds b = A @ theta: grouped rating scales' (scale_groups), else as
+        Rasch._cml_design."""
+        if getattr(self, "_scale_group_A", None) is not None:
+            return self._scale_group_A
+        return super()._cml_design(n_thresholds)
 
     def _global_fit_subset(self, idx, items=None, cml_hessian=None):
         """Calibrated PCM on a subset of persons (global_fit()); items restricts
@@ -4354,6 +4989,14 @@ class PCM(Rasch):
         """
         Andersen (1973) likelihood ratio test of parameter invariance.
 
+        Deprecated (a FutureWarning): use global_fit(). With scale_groups it
+        calls global_fit(method='andersen', split=split_by,
+        covariate=covariate) (Andersen's conditional likelihood ratio under
+        estimation='cml', its composite version under 'cp-full-rcl'), the
+        groups calibrated with the object's last calibrate() settings; the
+        other arguments are then ignored, and the results are in
+        global_fit_summary.
+
         split_by='person_location'/'score' (general model-fit / invariance testing)
         is disabled (raises NotImplementedError).
         split_by='exogenous' (DIF testing) is unaffected and remains fully
@@ -4410,6 +5053,14 @@ class PCM(Rasch):
         andersen_summary : pandas.Series
             LR statistic, df, and p-value.
         """
+        if getattr(self, "scale_groups", None):
+            warnings.warn(
+                "andersen_lr_test() is deprecated and will be removed in a future release; use "
+                "global_fit(method='andersen', split=...).",
+                FutureWarning,
+                stacklevel=2,
+            )
+            return self.global_fit(method="andersen", split=split_by, covariate=covariate)
         warnings.warn(
             "andersen_lr_test() is deprecated; use global_fit() (Wald), which is "
             "calibrated for any split, including split='exogenous' with "
@@ -4530,6 +5181,70 @@ class PCM(Rasch):
             name="Andersen LR test",
         )
 
+    def _with_scale_group_level(self, table):
+        """With scale_groups: table (indexed by item) with a Scale group level added, rows (Scale group, Item), an
+        item in no group labelled by its own name (as threshold_stats_uncentred); unchanged otherwise."""
+        if not getattr(self, "scale_groups", None):
+            return table
+        label = {n: g for g, items in self._scale_group_blocks() for n in items}
+        items = list(table.index)
+        table = table.copy()
+        table.index = pd.MultiIndex.from_arrays([[label.get(n, n) for n in items], items], names=["Scale group", "Item"])
+        return table
+
+    def _composite_dif_free_design(self, names, Ks):
+        """dif_test()'s composite tests: the free directions of these items' thresholds, those of their scale
+        groups' design with scale_groups (a group's shared pattern once), else every threshold free less the
+        common shift."""
+        groups = getattr(self, "scale_groups", None)
+        if groups:
+            kept = {g: [n for n in v if n in set(names)] for g, v in groups.items()}
+            return PCM._scale_group_design(list(names), list(Ks), {g: v for g, v in kept.items() if v})
+        return _rcl.zero_sum_basis(int(sum(Ks)))
+
+    def _composite_dif_penalty(self, names, Ks):
+        """dif_test()'s composite fits: PCM's ridge at the object's weight (on the items in no scale group), or
+        None."""
+        ridge = self._fixed_ridge()
+        if not ridge:
+            return None
+        return self._block_ridge(list(names), list(Ks), np.zeros(int(sum(Ks))), ridge, rcl=True)[1]
+
+    def _dif_threshold_blocks(self, common_items):
+        """dif_test()'s threshold-structure DIF: [(label, item)] in item order, an item in no scale group by
+        itself, each scale group once (labelled by its name, its widths those of its first common item: the
+        group's shared widths)."""
+        common = [n for n in self.item_names if n in set(common_items)]
+        if not getattr(self, "scale_groups", None):
+            return [(n, n) for n in common]
+        out = []
+        for label, items in self._scale_group_blocks():
+            first = next((n for n in items if n in set(common)), None)
+            if first is not None:
+                out.append((label, first))
+        return out
+
+    def _dif_shape_df(self, common_items):
+        """Threshold-shape parameters of the common items (dif_test's omnibus_scope='full'): K - 1 per item in no
+        scale group, K - 1 once per scale group with a common item."""
+        common = set(common_items)
+        groups = getattr(self, "scale_groups", None) or {}
+        member = {n for items in groups.values() for n in items}
+        df = sum(int(self.max_score_vector[n]) - 1 for n in self.item_names if n in common and n not in member)
+        df += sum(int(self.max_score_vector[items[0]]) - 1 for items in groups.values()
+                  if any(n in common for n in items))
+        return df
+
+    def _dif_block_weights(self, hweights, row_index, common_items):
+        """dif_test(size_adjust=True): the harmonic-mean information weight of each threshold_dif_table row: an
+        item's own, or, for a scale group, the sum over its common items."""
+        groups = getattr(self, "scale_groups", None) or {}
+        out = []
+        for label, k in row_index:
+            items = [n for n in groups[label] if n in set(common_items)] if label in groups else [label]
+            out.append(sum(float(hweights.get((n, k), np.nan)) for n in items))
+        return np.array(out)
+
     @_progress.with_progress
     def dif_test(
         self,
@@ -4637,6 +5352,19 @@ class PCM(Rasch):
            Not affected by test=/omnibus= — those only govern component
            (1). Results in self.threshold_dif_table.
 
+        With scale_groups (estimation='cml' or 'cp-full-rcl'), the reference
+        and focal groups' models are calibrated with the scale groups:
+        item-location DIF is per item as above; threshold-structure DIF is
+        tested once per scale group, on its shared category widths (rows
+        (Scale group, Category), an item in no group labelled by its name,
+        with its own correction pool, as RSM's one threshold vector); the
+        omnibus test frees each common item's location and, with
+        omnibus_scope='full', each group's shared pattern once and each
+        ungrouped item's own (nested conditional fits under 'cml',
+        nested composite fits under 'cp-full-rcl'). So one group of all
+        items gives RSM's results and no groups PCM's. size_adjust's DCF cap
+        uses the sum of a group's items' information weights.
+
         Parameters
         ----------
         covariate : str
@@ -4682,8 +5410,22 @@ class PCM(Rasch):
             The existing 'Flagged' column in dif_table always reflects the
             Wald test; 'Flagged_LR' is added when test is 'lr' or 'both'.
             Does not affect threshold_dif_table.
-            test='lr'/'both' is mildly liberal; test='wald' (the default)
-            is preferred.
+            With estimation='pair', test='lr'/'both' is mildly liberal;
+            test='wald' (the default) is preferred.
+            With estimation='cp-full-rcl' or 'cpat-rcl', the per-item and
+            omnibus LR tests are instead composite likelihood ratios between
+            nested fits of the pairwise conditional likelihood, which
+            involve no person locations: the pooled fit of the reference and
+            focal persons against the same fit plus a focal-group location
+            shift on the item (the items the anchor selection left out
+            shifted freely in both fits, so that, as for the Wald test, the
+            groups are linked through the anchors) or on every shared item
+            (omnibus), referred to a weighted sum of chi-square(1) variables
+            (Kent, 1982). In null simulations (12 items; SLM, RSM, PCM and
+            PCM with scale groups; 400 and 1,200 persons; all items or 4
+            shared) they rejected 0.030-0.054 (per item) and 0.013-0.073
+            (omnibus) at alpha = 0.05, and the per-item test matched the
+            Wald test's power and its false flags of DIF-free items.
         omnibus : bool, default True
             If True, also runs an Andersen-style omnibus LR test
             (reference vs. focal, every item jointly) per focal group for
@@ -4982,7 +5724,9 @@ class PCM(Rasch):
             "dif_test",
         )
 
-        needs_ll = test in ("lr", "both") or omnibus
+        composite = getattr(self, "estimation", None) in ("cp-full-rcl", "cpat-rcl")
+        cpat = getattr(self, "estimation", None) == "cpat-rcl"
+        needs_ll = (test in ("lr", "both") or omnibus) and not composite
         pe_kw = dict(
             warm_corr=warm_corr,
             tolerance=tolerance,
@@ -5079,7 +5823,20 @@ class PCM(Rasch):
             item_category_col = wald_result["category_col"]
             anchor_selection_dict[focal] = wald_result["anchor_table"]
 
-            if omnibus:
+            p_comp = None
+            if omnibus and composite:
+                # 'cp-full-rcl'/'cpat-rcl': nested fits of the pairwise conditional (composite) likelihood
+                X_c, names_c, Ks_c, foc_c = self._composite_dif_data(ref_idx, focal_idx)
+                r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, list(common_items), scope=omnibus_scope, cpat=cpat)
+                lr_omni, df_omni, p_comp = r_c["lr"], r_c["df"], r_c["p"]
+                if not r_c["converged"]:
+                    warnings.warn(
+                        "A composite likelihood fit for the omnibus test did not converge; its likelihood "
+                        "ratio may be unreliable.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+            elif omnibus:
                 combined_idx = ref_idx.append(focal_idx)
                 full_resp = self._answered_items(self.responses.loc[combined_idx])
                 m_full = PCM(
@@ -5142,16 +5899,10 @@ class PCM(Rasch):
                         ll_focal_omni = self._omnibus_h1_log_likelihood(
                             focal_model, m_full, pooled_focal_persons, common_items
                         )
-                        df_omni = (
-                            len(common_items)
-                            - 1
-                            + sum(
-                                int(self.max_score_vector[item]) - 1
-                                for item in common_items
-                            )
-                        )
+                        df_omni = len(common_items) - 1 + self._dif_shape_df(common_items)
                     lr_omni = max(0.0, -2 * (ll_full - (ll_ref_omni + ll_focal_omni)))
-                p_omni = float(chi2.sf(lr_omni, df_omni))
+            if omnibus:
+                p_omni = float(chi2.sf(lr_omni, df_omni)) if p_comp is None else float(p_comp)
                 omnibus_rows[focal] = {
                     "LR": lr_omni,
                     "df": df_omni,
@@ -5159,7 +5910,23 @@ class PCM(Rasch):
                     "Flagged": p_omni <= alpha,
                 }
 
-            if test in ("lr", "both"):
+            if test in ("lr", "both") and composite:
+                # per-item composite likelihood ratio: the pooled fit against a focal location shift on the item
+                X_c, names_c, Ks_c, foc_c = self._composite_dif_data(ref_idx, focal_idx)
+                # linked through the anchors only, as the Wald test: the items the selection left out shift freely
+                anchors = set(selected)
+                lr_rows, h0_c = {}, None
+                for item in common_items:
+                    free_c = [c for c in common_items if c != item and c not in anchors]
+                    r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, [item], scope="item", cpat=cpat,
+                                              h0=h0_c if item in anchors else None, free=free_c)
+                    if item in anchors:
+                        h0_c = r_c["h0"]  # the same H0 for every anchor item
+                    lr_rows[item] = {"LR": r_c["lr"], "p_LR": float(r_c["p"])}
+                lr_table = self._dif_lr_table(
+                    lr_rows, common_items, correction, alpha, diff, logit_threshold
+                )
+            elif test in ("lr", "both"):
                 ll_h1 = ll_ref + ll_focal
                 ref_scratch = PCM(
                     ref_model.responses, ref_model.max_score_vector.tolist()
@@ -5234,7 +6001,8 @@ class PCM(Rasch):
             # reflects Cov(threshold_k, threshold_{k+1}) with no extra covariance term
             # needed.
             thr_rows = []
-            for item in common_items:
+            blocks = self._dif_threshold_blocks(common_items)
+            for label, item in blocks:
                 ref_thr = ref_model.thresholds.loc[item].dropna()
                 focal_thr = focal_model.thresholds.loc[item].dropna()
                 if len(ref_thr) != len(focal_thr):
@@ -5261,7 +6029,7 @@ class PCM(Rasch):
                     se_val = np.sqrt(ref_se.loc[k] ** 2 + focal_se.loc[k] ** 2)
                     thr_rows.append(
                         {
-                            "Item": item,
+                            "Item": label,
                             "Category": k,
                             "Group": focal,
                             "Reference": ref_val,
@@ -5288,8 +6056,9 @@ class PCM(Rasch):
                     row_index = pd.MultiIndex.from_frame(
                         threshold_table[["Item", "Category"]]
                     )
-                    ref_hw = ref_hweights.reindex(row_index).values
-                    focal_hw = focal_hweights.reindex(row_index).values
+                    # a scale group's shared width: its common items' weights summed
+                    ref_hw = self._dif_block_weights(ref_hweights, row_index, common_items)
+                    focal_hw = self._dif_block_weights(focal_hweights, row_index, common_items)
                     ref_eff = np.minimum(ref_hw, dcf_cap)
                     focal_eff = np.minimum(focal_hw, dcf_cap)
                     threshold_table["_ref_se"] = threshold_table[
@@ -5345,6 +6114,8 @@ class PCM(Rasch):
                 ) & (threshold_table["Difference"].abs() >= logit_threshold)
 
             threshold_table = threshold_table.set_index(["Item", "Category"])
+            if getattr(self, "scale_groups", None):
+                threshold_table.index.names = ["Scale group", "Category"]
 
             all_item_rows.append(item_table)
             all_threshold_rows.append(threshold_table)
@@ -5358,7 +6129,7 @@ class PCM(Rasch):
             else:
                 plot_dict[focal] = None
 
-        self.dif_table = pd.concat(all_item_rows)
+        self.dif_table = self._with_scale_group_level(pd.concat(all_item_rows))
         self.dif_omnibus_table = (
             pd.DataFrame(self._nan_omnibus_rows(omnibus_rows, excluded_groups)).T
             if omnibus
@@ -5405,6 +6176,18 @@ class PCM(Rasch):
         Compare PCM against RSM by a likelihood ratio test, AIC or BIC, with the estimation the object was
         calibrated with. RSM is the constrained (nested) model, fitted to the same items and responses; every item
         must have the same maximum score.
+
+        With scale_groups (estimation='cml' or 'cp-full-rcl'), the comparison is a chain of nested models: one
+        group per maximum score (RSM when every item has the same one) within the object's grouping within PCM,
+        tested from the top. Step 1 compares the grouping with PCM: do the items in each group share a pattern?
+        Step 2, made when the grouping is finer than one group per maximum score, compares one group per maximum
+        score with the grouping: do the groups (and items in no group) with the same maximum score need different
+        patterns? Each step is made as RSM within PCM below, with every argument (test, the tolerance delta and
+        delta_measure, sampling, min_effect, ridge: PCM's, in step 1), the per-item close-fit test made per unit:
+        per group in step 1 (its items' departures from the group's pattern) and per maximum score in step 2 (the
+        departures of its groups' patterns from one shared one), and delta's widths those of the smaller model's
+        patterns (their median). The chain chooses PCM if step 1 prefers it, else the grouping if step 2 prefers it
+        or there is no step 2, else one group per maximum score. One group of all items gives RSM within PCM.
 
         The test follows the estimation:
 
@@ -5554,6 +6337,12 @@ class PCM(Rasch):
             level of the test (aic_relative_likelihood=True); _aic_p is the v1.4.0 name of the relative likelihood.
         model_comparison_rsm_pcm_bic, _bic_preferred, _bic_summary : BIC results.
         model_comparison_rsm_pcm_test : the test used (test=None resolved).
+
+        With scale_groups, the same attributes for each step, model_comparison_groups_pcm_* (step 1) and
+        model_comparison_maxscore_groups_* (step 2), with unit_close_fit and close_fit_p_unit (per group, or per
+        maximum score) in place of item_close_fit and close_fit_p_item, and:
+        model_selection_chain : pandas.DataFrame: each step's comparison, test and preferred model.
+        model_selection_preferred : the chain's choice: 'PCM', 'Groups', or 'RSM' / 'Max-score groups'.
         """
         aic_relative_likelihood = self._resolve_aic_sig_test(aic_relative_likelihood, aic_sig_test)
         if test not in (None, "LR", "AIC", "BIC"):
@@ -5563,6 +6352,12 @@ class PCM(Rasch):
                             ("tolerance", tolerance), ("max_iters", max_iters),
                             ("ext_score_adjustment", ext_score_adjustment)) if v is not None]
         )
+        if getattr(self, "scale_groups", None):
+            return self._rsm_pcm_model_selection(
+                test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed, delta, delta_units, sampling,
+                power_threshold, n_subsamples, ridge=ridge, delta_measure=delta_measure,
+                runner=self._grouped_model_selection,
+            )
         if not (self.max_score_vector == self.max_score_vector.iloc[0]).all():
             raise ValueError("RSM vs PCM comparison requires uniform max scores across items.")
         if not hasattr(self, "thresholds_uncentred"):
@@ -5570,6 +6365,228 @@ class PCM(Rasch):
         self._rsm_pcm_model_selection(test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed, delta,
                                       delta_units, sampling, power_threshold, n_subsamples, ridge=ridge,
                                       delta_measure=delta_measure)
+
+    # ------------------------------------------------------------------
+    # model_selection() with scale_groups: the chain max-score groups < groups < PCM
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _nested_blocks(names, Ks, small_blocks, big_blocks):
+        """The directions a larger grouped model adds to a smaller one (both with a location per item): for each
+        block of the smaller model (items sharing a threshold pattern), the larger model's patterns on those items
+        (one per block of the larger model inside it) with the smaller model's shared pattern projected out.
+        small_blocks, big_blocks: lists of item-name lists (an item in no block has its own pattern in both).
+        Returns [(block label, E_b)], E_b orthonormal columns in the stacked uncentred thresholds (none for a block
+        with nothing added)."""
+        Ks = [int(k) for k in Ks]
+        off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
+        p = int(off[-1])
+        pos = {n: i for i, n in enumerate(names)}
+
+        def pattern(items, K):  # the shared centred pattern of items: (p, K - 1)
+            Zk = _rcl.zero_sum_basis(K)
+            V = np.zeros((p, K - 1))
+            for n in items:
+                i = pos[n]
+                V[off[i]:off[i + 1]] += Zk
+            return V
+
+        out = []
+        for label, items in small_blocks:
+            K = Ks[pos[items[0]]]
+            if K < 2:
+                continue
+            inner = [b for b in big_blocks if set(b) <= set(items)]
+            inner += [[n] for n in items if not any(n in b for b in big_blocks)]
+            if len(inner) < 2:
+                continue
+            S = pattern(items, K)
+            V = np.hstack([pattern(b, K) for b in inner])
+            Q, _ = np.linalg.qr(S)
+            M = V - Q @ (Q.T @ V)
+            U, sv, _ = np.linalg.svd(M, full_matrices=False)
+            Eb = U[:, sv > 1e-9 * max(sv[0], 1e-300)]
+            if Eb.shape[1]:
+                out.append((label, Eb))
+        return out
+
+    def _grouped_chain_fits(self, X, names, Ks, est, pcm_ridge=None):
+        """The three fits of grouped rating scales' chain to responses X (items names, maximum scores Ks), each with
+        the object's calibrate() settings: one group per maximum score (None when the object's grouping is already
+        that), the object's grouping, and PCM (with pcm_ridge if given). Returns (max-score fit, grouped fit, PCM fit,
+        max-score groups)."""
+        kw = self._calibration_kw()
+        kw.pop("scale_groups", None)
+        groups = {g: [n for n in v if n in set(names)] for g, v in self.scale_groups.items()}
+        groups = {g: v for g, v in groups.items() if len(v) > 1}
+        by_k = {}
+        for n, k in zip(names, Ks):
+            by_k.setdefault(int(k), []).append(n)
+        ms_groups = {f"Max score {k}": v for k, v in sorted(by_k.items()) if len(v) > 1}
+
+        def fit(sg, **extra):
+            m = PCM(X, max_score_vector=list(Ks), validate=False)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # the object's own fit has already reported on the data
+                m.calibrate(**{**kw, **extra}, **({"scale_groups": sg} if sg else {}))
+            return m
+
+        grouped = fit(groups)
+        pcm = fit(None, **({} if pcm_ridge is None else {"ridge": pcm_ridge}))
+        coarser = {frozenset(v) for v in ms_groups.values()} != {frozenset(v) for v in groups.values()} or any(
+            n not in {m for v in groups.values() for m in v} for v in ms_groups.values() for n in v)
+        ms = fit(ms_groups) if (ms_groups and coarser) else None
+        for m in [grouped, pcm] + ([ms] if ms is not None else []):
+            if list(m.item_names) != list(names):
+                raise ValueError(
+                    "model_selection() with scale_groups needs every item kept by each model's fit; items were "
+                    f"removed ({sorted(set(names) - set(m.item_names))}). "
+                    + ("Use estimation='cp-full-rcl', which keeps them." if est == "cml" else
+                       "Collapse the categories behind them or drop the items.")
+                )
+        return ms, grouped, pcm, ms_groups
+
+    def _grouped_model_selection(self, test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed, delta,
+                                 delta_units, sampling, power_threshold, n_subsamples, ridge, delta_measure,
+                                 delta_default, dynamic):
+        """model_selection() with scale_groups (arguments checked by _rsm_pcm_model_selection): the chain, tested
+        from the top. Step 1 (model_comparison_groups_pcm_*): the grouping within PCM, its per-unit close-fit test
+        over the groups. Step 2, when the grouping is finer than one group per maximum score
+        (model_comparison_maxscore_groups_*): one group per maximum score (RSM when every item has the same one)
+        within the grouping, its units the maximum scores. Each step as RSM within PCM (_compare_nested). The chosen
+        model is PCM if step 1 prefers it, else the grouping if step 2 prefers it (or there is no step 2), else the
+        coarser grouping. Sets model_selection_chain and model_selection_preferred."""
+        est = getattr(self, "estimation", None)
+        if est not in ("cml", "cp-full-rcl"):
+            raise ValueError(f"model_selection() with scale_groups needs estimation='cml' or 'cp-full-rcl', got {est!r}.")
+        names = list(self.item_names)
+        X = self.responses.loc[:, names]
+        Ks = [int(k) for k in self.max_score_vector.reindex(names)]
+        res = self._grouped_chain_steps(X, names, Ks, est, test, aic_relative_likelihood, alpha, min_effect,
+                                        delta, delta_units, sampling, power_threshold, ridge, delta_measure,
+                                        delta_default)
+        for prefix, _, _ in res:
+            setattr(self, f"{prefix}_sampling", None)
+        if isinstance(sampling, int):
+            self._grouped_subsample(res, X, names, Ks, est, sampling, n_subsamples, alpha, min_effect, seed, ridge,
+                                    dynamic)
+        self._grouped_chain_summary(res, min_effect)
+
+    def _grouped_chain_steps(self, X, names, Ks, est, test, aic_relative_likelihood, alpha, min_effect, delta,
+                             delta_units, sampling, power_threshold, ridge, delta_measure, delta_default):
+        """Fit the chain to X and run its steps (see _grouped_model_selection). Returns a list of
+        (prefix, small name, big name) for the steps made."""
+        ms, grouped, pcm, ms_groups = self._grouped_chain_fits(X, names, Ks, est, pcm_ridge=ridge)
+        stack = lambda m: np.concatenate([m.thresholds_uncentred.loc[n].dropna().to_numpy(float) for n in names])
+        Xf = X.loc[:, names]
+        scores = Xf.sum(axis=1)
+        n_obs_max = (Xf.notna() * np.asarray(Ks)).sum(axis=1)
+        n_persons = int(((scores > 0) & (scores < n_obs_max)).sum())
+        groups = grouped.scale_groups
+        member = {n for v in groups.values() for n in v}
+        A_g = PCM._scale_group_design(names, Ks, groups)
+        route = "cml" if est == "cml" else "composite"
+        uniform = len(set(Ks)) == 1
+        small2 = "RSM" if uniform and len(ms_groups) == 1 else "Max-score groups"
+        common = dict(test=test, aic_relative_likelihood=aic_relative_likelihood, alpha=alpha, min_effect=min_effect,
+                      X=Xf, estimation=est, n_persons=n_persons, delta=delta, delta_units=delta_units,
+                      sampling=sampling, power_threshold=power_threshold, delta_measure=delta_measure,
+                      delta_default=delta_default)
+        steps = []
+        # step 1: the grouping within PCM
+        units1 = self._nested_blocks(names, Ks, list(groups.items()), [])
+        E1 = np.hstack([Eb for _, Eb in units1])
+        patterns1 = [names.index(v[0]) for v in groups.values()] + [i for i, n in enumerate(names) if n not in member]
+        detail = (dict(ll_rsm=grouped.convergence["log_likelihood"], ll_pcm=pcm.convergence["log_likelihood"])
+                  if route == "cml" else None)
+        small1 = "RSM" if (uniform and len(groups) == 1 and len(member) == len(names)) else "Groups"
+        self._compare_nested(stack(grouped), stack(pcm), route, Ks=Ks, A0=A_g, E=E1, detail=detail,
+                             small=small1, big="PCM", prefix="model_comparison_groups_pcm", units=units1,
+                             patterns=patterns1, unit_name="group", **common)
+        steps.append(("model_comparison_groups_pcm", small1, "PCM"))
+        # step 2: one group per maximum score within the grouping
+        for k in [k for k in self.__dict__ if k.startswith("model_comparison_maxscore_groups_")]:
+            del self.__dict__[k]
+        if ms is not None:
+            big_blocks = list(groups.values())
+            units2 = self._nested_blocks(names, Ks, list(ms_groups.items()), big_blocks)
+            if units2:
+                E2 = np.hstack([Eb for _, Eb in units2])
+                A_ms = PCM._scale_group_design(names, Ks, ms_groups)
+                patterns2 = [names.index(v[0]) for v in ms_groups.values()] + [
+                    i for i, n in enumerate(names) if not any(n in v for v in ms_groups.values())]
+                detail = (dict(ll_rsm=ms.convergence["log_likelihood"], ll_pcm=grouped.convergence["log_likelihood"])
+                          if route == "cml" else None)
+                self._compare_nested(stack(ms), stack(grouped), route, Ks=Ks, A0=A_ms, E=E2, detail=detail,
+                                     small=small2, big="Groups", prefix="model_comparison_maxscore_groups",
+                                     units=units2, patterns=patterns2, unit_name="maximum score", **common)
+                steps.append(("model_comparison_maxscore_groups", small2, "Groups"))
+        return steps
+
+    def _grouped_subsample(self, steps, X, names, Ks, est, n, n_subsamples, alpha, min_effect, seed, ridge, dynamic):
+        """sampling=n with scale_groups: each step's likelihood ratio test refitted on n persons drawn at random,
+        n_subsamples times; a step prefers its larger model if more than half the subsamples reject the smaller (and
+        min_effect holds on the full data). The seed is recorded."""
+        N = len(X)
+        if seed is None:
+            seed = int(np.random.default_rng().integers(2**31 - 1))
+        rng = np.random.default_rng(seed)
+        ps = {prefix: [] for prefix, _, _ in steps}
+        stems = tuple(f"{prefix}_" for prefix, _, _ in steps) + tuple(f"_{prefix}_" for prefix, _, _ in steps)
+        full = {k: v for k, v in self.__dict__.items() if k.startswith(stems)}  # the full data's results
+        if n < N:
+            for _ in range(n_subsamples):
+                Z = X.iloc[np.sort(rng.choice(N, n, replace=False))]
+                sub = self._grouped_chain_steps(Z, names, Ks, est, "LR", True, alpha, 0, 0.0, "logits", None, 0.8,
+                                                ridge, "overall", False)
+                rng.integers(2**31 - 1)  # as RSM within PCM's subsampling (its bootstrap seed), so the draws match
+                for prefix, _, _ in sub:
+                    ps.setdefault(prefix, []).append(float(getattr(self, f"{prefix}_p")))
+            for k in [k for k in self.__dict__ if k.startswith(stems)]:
+                del self.__dict__[k]
+            self.__dict__.update(full)
+        for prefix, small, big in steps:
+            rec = dict(n=n, n_subsamples=n_subsamples, dynamic=dynamic)
+            s = getattr(self, f"{prefix}_lr_summary")
+            if n >= N or not ps.get(prefix):
+                rec.update(decision="full data (n is at least the number of persons)")
+                setattr(self, f"{prefix}_sampling", rec)
+                setattr(self, f"{prefix}_lr_summary", pd.concat(
+                    [s.drop("Preferred"), pd.Series({"Subsample size": n, "Subsamples": 0}), s[["Preferred"]]]
+                ).rename(s.name))
+                continue
+            share = float(np.mean(np.asarray(ps[prefix]) <= alpha))
+            dh = getattr(self, f"{prefix}_delta_hat", np.nan)
+            effect_ok = min_effect <= 0 or (np.isfinite(dh) and dh >= min_effect)
+            preferred = big if (share > 0.5 and effect_ok) else small
+            rec.update(decision="subsamples", seed=seed, p=ps[prefix], share_rejecting=share)
+            setattr(self, f"{prefix}_sampling", rec)
+            setattr(self, f"{prefix}_lr_preferred", preferred)
+            extra = {"Subsample size": n, "Subsamples": n_subsamples, f"Share rejecting {small}": share, "Seed": seed}
+            if n_subsamples == 1:
+                extra["p-value (subsample)"] = ps[prefix][0]
+            setattr(self, f"{prefix}_lr_summary", pd.concat(
+                [s.drop("Preferred"), pd.Series(extra), pd.Series({"Preferred": preferred})]
+            ).rename(s.name))
+        return ps, seed
+
+    def _grouped_chain_summary(self, steps, min_effect=0):
+        """model_selection_chain (one row per step: the comparison, the test, its preferred model) and
+        model_selection_preferred (the chain's choice, tested from the top)."""
+        rows, chosen = [], None
+        for prefix, small, big in steps:
+            t = getattr(self, f"{prefix}_test")
+            pref = getattr(self, f"{prefix}_{t.lower()}_preferred")
+            rows.append({"Comparison": f"{small} vs {big}", "Test": t, "Preferred": pref})
+            if chosen is None:
+                if pref == big:
+                    chosen = big
+                elif prefix == steps[-1][0]:
+                    chosen = small
+        if chosen is None:
+            chosen = steps[-1][1]
+        self.model_selection_chain = pd.DataFrame(rows, index=[p for p, _, _ in steps])
+        self.model_selection_preferred = chosen
 
     def res_corr_analysis(
         self,
@@ -5840,7 +6857,7 @@ class PCM(Rasch):
             stats["PM corr"] = self.point_measure.round(dp)
             stats["Exp PM corr"] = self.exp_point_measure.round(dp)
         stats = self._add_conditional_item_columns(stats, full, dp)
-        self.item_stats = stats
+        self.item_stats = self._with_scale_group_level(stats)
         _save_table(self.item_stats, filename, file_format)
         return self.item_stats
 
@@ -5915,15 +6932,26 @@ class PCM(Rasch):
         --------------
         threshold_stats_uncentred : pandas.DataFrame
             Threshold statistics using absolute (uncentred) threshold values.
-            MultiIndex rows (item, threshold number).
+            MultiIndex rows (item, threshold number); with scale_groups,
+            (scale group, item, threshold number), an item in no group
+            labelled by its own name.
         threshold_stats : pandas.DataFrame
             Threshold statistics using centred threshold offsets (uncentred
-            estimate minus central item location). See also
+            estimate minus central item location), with the standard errors
+            and confidence bounds of those centred values (they differ from
+            the uncentred thresholds': centring removes the item location's
+            uncertainty and adds that of the item mean). See also
             category_stats_df() for category-*width* statistics — the
             physically meaningful, full-rank quantity for step-structure
             questions (each item's zero-summed threshold vector only has
             max_score_vector[item]-1 true degrees of freedom, so per-
-            threshold SEs here are correlated, not independent).
+            threshold SEs here are correlated, not independent). With
+            scale_groups: one row per shared threshold, MultiIndex rows
+            (scale group, threshold number), as RSM's threshold table for
+            each group (an item in no group labelled by its own name):
+            the shared centred estimate, its standard error, and fit
+            statistics pooled over the group's items as RSM pools over all
+            items.
 
         Returns
         -------
@@ -6019,8 +7047,62 @@ class PCM(Rasch):
             self.threshold_stats[
                 f"{round((1 + interval) * 50, 1)}%"
             ] -= central_array.round(dp)
+        # standard errors and bounds of the centred thresholds themselves (b_ik - delta_i), not of the uncentred ones
+        ses = self._scale_group_centred_se(interval)
+        lo_col = f"{round((1 - interval) * 50, 1)}%" if interval is not None else None
+        hi_col = f"{round((1 + interval) * 50, 1)}%" if interval is not None else None
+        for item in self.responses.columns:
+            got = ses.get(item)
+            if got is None:
+                continue
+            se, lo, hi = got
+            self.threshold_stats.loc[item, "SE"] = np.round(se, dp)
+            if lo is not None and lo_col in self.threshold_stats.columns:
+                self.threshold_stats.loc[item, lo_col] = np.round(lo, dp)
+                self.threshold_stats.loc[item, hi_col] = np.round(hi, dp)
+        if getattr(self, "scale_groups", None):
+            self.threshold_stats = self._scale_group_threshold_table(stats.columns, interval, dp)
+            label = {n: g for g, items in self._scale_group_blocks() for n in items}
+            self.threshold_stats_uncentred.index = pd.MultiIndex.from_tuples(
+                [(label[it], it, k) for it, k in self.threshold_stats_uncentred.index],
+                names=["Scale group", "Item", "Threshold"],
+            )
         _save_table(self.threshold_stats, filename, file_format)
         return self.threshold_stats
+
+    def _scale_group_threshold_table(self, columns, interval, dp):
+        """threshold_stats with scale_groups: one row per shared centred threshold, rows (Scale group, Threshold);
+        an item in no group is labelled by its own name. Estimates and standard errors of the shared pattern, fit
+        statistics pooled over the group's items (scale_group_threshold_fit); the same columns as the per-item
+        table."""
+        ses = self._scale_group_centred_se(interval)
+        fit = self.scale_group_threshold_fit
+        lo_col, hi_col = (
+            (f"{round((1 - interval) * 50, 1)}%", f"{round((1 + interval) * 50, 1)}%") if interval is not None
+            else (None, None)
+        )
+        rows, index = [], []
+        for label, items in self._scale_group_blocks():
+            est = self.thresholds.loc[items[0]].dropna().to_numpy(float)
+            se, lo, hi = ses[label] if ses[label] is not None else (np.full(len(est), np.nan), None, None)
+            for k in range(len(est)):
+                row = {}
+                for c in columns:
+                    if c == "Estimate":
+                        row[c] = est[k]
+                    elif c == "SE":
+                        row[c] = se[k]
+                    elif c == lo_col:
+                        row[c] = np.nan if lo is None else lo[k]
+                    elif c == hi_col:
+                        row[c] = np.nan if hi is None else hi[k]
+                    else:
+                        row[c] = fit.loc[(label, k + 1), c]
+                rows.append(row)
+                index.append((label, k + 1))
+        return pd.DataFrame(
+            rows, index=pd.MultiIndex.from_tuples(index, names=["Scale group", "Threshold"])
+        ).round(dp)
 
     def category_stats_df(
         self,
@@ -6116,7 +7198,11 @@ class PCM(Rasch):
             directions: a True that's only weakly supported (Prop
             disordered close to 0.5) vs. robust, or a False that's
             nonetheless uncertain (Prop disordered not small) vs.
-            clear-cut.
+            clear-cut. With scale_groups, one block per group, rows (Scale
+            group, Category): the group's shared widths (the same for each
+            of its items), with an item in no group labelled by its own
+            name, as in threshold_stats; one group of all items gives RSM's
+            table, no groups PCM's.
 
         Returns
         -------
@@ -6194,6 +7280,16 @@ class PCM(Rasch):
                     ]
                 )
             stats["Prop disordered"] = prop.round(dp)
+            if getattr(self, "scale_groups", None):
+                # one block per scale group (its items' widths, SEs and Prop disordered are those of the shared
+                # thresholds, identical across the group: the first item's rows), and per item in no group
+                blocks = [(label, items[0]) for label, items in self._scale_group_blocks() if items[0] in cat_items]
+                stats = pd.concat(
+                    [stats.loc[[first]].set_axis(
+                        pd.MultiIndex.from_tuples([(label, k) for k in stats.loc[first].index]), axis=0
+                    ) for label, first in blocks]
+                )
+                stats.index.names = ["Scale group", "Category"]
         else:
             stats = pd.DataFrame(
                 columns=["Estimate", "SE", "Disordered", "Prop disordered"]
@@ -6372,7 +7468,12 @@ class PCM(Rasch):
         --------------
         test_stats : pandas.DataFrame
             Three-column table (Items, Thresholds, Persons) with rows:
-            Mean, SD, Separation ratio, Strata, Reliability.
+            Mean, SD, Separation ratio, Strata, Reliability. With
+            scale_groups, the Thresholds column covers the uncentred
+            thresholds of the items in no group only (a group's thresholds
+            are shared, as in RSM, whose table has no Thresholds column),
+            and is left out when every item is in a group: one group of all
+            items gives RSM's table, no groups PCM's.
 
         Returns
         -------
@@ -6398,9 +7499,10 @@ class PCM(Rasch):
             self.item_strata,
             self.item_reliability,
         ]
+        thr = getattr(self, "_test_thresholds", self.threshold_list)
         thr_col = [
-            self.threshold_list.mean(),
-            self.threshold_list.std(),
+            thr.mean(),
+            thr.std(),
             self.isi_thresholds,
             self.threshold_strata,
             self.threshold_reliability,
@@ -6420,10 +7522,10 @@ class PCM(Rasch):
             persons_col.append(self._cronbach_alpha())
             index.append("Cronbach alpha")
 
-        self.test_stats = pd.DataFrame(
-            {"Items": items_col, "Thresholds": thr_col, "Persons": persons_col},
-            index=index,
-        )
+        cols = {"Items": items_col, "Thresholds": thr_col, "Persons": persons_col}
+        if self.isi_thresholds is None:  # every item in a scale group: no item-specific thresholds, as RSM
+            del cols["Thresholds"]
+        self.test_stats = pd.DataFrame(cols, index=index)
         self.test_stats = self.test_stats.round(dp)
         _save_table(self.test_stats, filename, file_format)
         return self.test_stats
@@ -6443,11 +7545,11 @@ class PCM(Rasch):
         interval=None,
     ):
         """
-        Export item, threshold, person, and test statistics to file.
+        Export item, threshold, category, person, and test statistics to file.
 
-        Auto-triggers item_stats_df(), threshold_stats_df(), person_stats_df(),
-        and test_stats_df() if not yet run. Saves all tables to either a single
-        Excel workbook (one sheet per table) or separate CSV files.
+        Auto-triggers item_stats_df(), threshold_stats_df(), category_stats_df(),
+        person_stats_df(), and test_stats_df() if not yet run. Saves all tables to
+        either a single Excel workbook (one sheet per table) or separate CSV files.
 
         Parameters
         ----------
@@ -6455,7 +7557,7 @@ class PCM(Rasch):
             Output filename or path (without extension for CSV; '.xlsx'
             appended automatically for Excel format).
         format : str, default 'csv'
-            Output format: 'csv' saves five separate CSV files; 'xlsx'
+            Output format: 'csv' saves six separate CSV files; 'xlsx'
             saves all tables to sheets in a single Excel workbook.
         dp : int, default 3
             Decimal places for rounding.
@@ -6505,6 +7607,14 @@ class PCM(Rasch):
                 no_of_samples=no_of_samples,
                 interval=interval,
             )
+        if not hasattr(self, "category_stats"):
+            self.category_stats_df(
+                dp=dp,
+                constant=constant,
+                method=method,
+                no_of_samples=no_of_samples,
+                interval=interval,
+            )
         if not hasattr(self, "person_stats"):
             self.person_stats_df(
                 dp=dp,
@@ -6539,6 +7649,7 @@ class PCM(Rasch):
                 self.threshold_stats.to_excel(
                     writer, sheet_name="Threshold statistics centred"
                 )
+                self.category_stats.to_excel(writer, sheet_name="Category statistics")
                 self.person_stats.to_excel(writer, sheet_name="Person statistics")
                 self.test_stats.to_excel(writer, sheet_name="Test statistics")
         else:
@@ -6549,6 +7660,7 @@ class PCM(Rasch):
                 f"{filename}_threshold_stats_uncentred.csv"
             )
             self.threshold_stats.to_csv(f"{filename}_threshold_stats_centred.csv")
+            self.category_stats.to_csv(f"{filename}_category_stats.csv")
             self.person_stats.to_csv(f"{filename}_person_stats.csv")
             self.test_stats.to_csv(f"{filename}_test_stats.csv")
 

@@ -1799,7 +1799,7 @@ def stretch_sandwich(sm, theta, X, K, fixed=(), drop_widths=(), small_sample=Fal
 # ----------------------------------------------------------------------------------------------------------------
 
 
-def pcm_comparisons(X, Ks, cpat=False):
+def pcm_comparisons(X, Ks, cpat=False, smooth=None):
     """
     Comparison list (D, t, u) for PCM's full pattern set from responses X (persons x items, NaN missing) with
     maximum scores Ks: for every item pair (i < j), a = 1..K_i and b = 0..K_j - 1, t persons with
@@ -1807,8 +1807,11 @@ def pcm_comparisons(X, Ks, cpat=False):
     (uncentred thresholds, one-based; d stacked item by item). D (n, sum Ks) is sparse with +1 and -1 at those
     thresholds; comparisons with t + u = 0 are left out. cpat=True keeps CPAT's patterns only ('cpat-rcl'):
     |b - (a - 1)| <= 1, the same threshold on the two items (odd pair totals) or adjacent ones (even totals).
+    smooth: None, or (c_item, c_thr), two (I, I) arrays of smoothing constants (entry [i, j], i < j, for the item
+    pair): c_item is added to t and u of the pair's observed comparisons with d = |b - (a - 1)| = 0 and c_thr to
+    those with d = 1, none farther out, as RSM's full_comparisons() does (grouped rating scales).
     """
-    return pcm_comparisons_from_counts(pair_counts(X, Ks), Ks, cpat)
+    return pcm_comparisons_from_counts(pair_counts(X, Ks), Ks, cpat, smooth)
 
 
 def pair_counts(X, Ks):
@@ -1825,8 +1828,9 @@ def pair_counts(X, Ks):
     return Z.T @ Z
 
 
-def pcm_comparisons_from_counts(C, Ks, cpat=False):
-    """pcm_comparisons' (D, t, u) from the pair counts C (pair_counts); C may hold expected counts."""
+def pcm_comparisons_from_counts(C, Ks, cpat=False, smooth=None):
+    """pcm_comparisons' (D, t, u) from the pair counts C (pair_counts); C may hold expected counts. smooth: as in
+    pcm_comparisons()."""
     Ks = [int(k) for k in Ks]
     off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
     coff = np.concatenate([[0], np.cumsum([k + 1 for k in Ks])]).astype(int)
@@ -1838,8 +1842,12 @@ def pcm_comparisons_from_counts(C, Ks, cpat=False):
             t = C[coff[i] + a, coff[j] + b]
             u = C[coff[i] + a - 1, coff[j] + b + 1]
             k = (t + u) > 0
+            d = np.abs(b - (a - 1))
             if cpat:
-                k &= np.abs(b - (a - 1)) <= 1
+                k &= d <= 1
+            if smooth is not None:
+                c = np.where(d == 0, smooth[0][i, j], np.where(d == 1, smooth[1][i, j], 0.0))
+                t, u = t + c, u + c
             xs.append(off[j] + b[k])
             ys.append(off[i] + a[k] - 1)
             ts.append(t[k])
@@ -1853,26 +1861,44 @@ def pcm_comparisons_from_counts(C, Ks, cpat=False):
     return D, np.concatenate(ts), np.concatenate(us)
 
 
-def fit_pcm(X, Ks, b0, Pb=None, tol=1e-9, max_iter=100, max_abs=30.0, cpat=False):
+def fit_pcm(X, Ks, b0, Pb=None, tol=1e-9, max_iter=100, max_abs=30.0, cpat=False, A=None, c=None, smooth=None):
     """
     PCM full-pattern RCL (CPAT's patterns with cpat=True, 'cpat-rcl'): maximise the composite log-likelihood of
-    pcm_comparisons() minus b' Pb b / 2 over
-    zero-sum uncentred thresholds b, by Newton-Raphson (concave) from b0, halving the step while the objective
-    falls. Returns dict(b, ll, objective, converged, iterations, info): info the negative Hessian of the
-    objective in the zero-sum coordinates, A the basis.
+    pcm_comparisons() minus b' Pb b / 2 over the stacked uncentred thresholds b = A theta + c, by Newton-Raphson
+    (concave) from b0, halving the step while the objective falls.
+
+    A (sum Ks, q) and c (sum Ks,) give a linear model for the thresholds: the default (A=None, c=None) is the
+    zero-sum basis with c = 0, i.e. free thresholds centred to mean 0. A supplied A must have full column rank, and
+    no combination of its columns may shift every threshold by the same amount: the composite likelihood depends
+    only on differences between thresholds, so that direction is not identified. c holds fixed parts such as
+    anchor values. Grouped rating scales tie thresholds within groups through A; fixed anchors enter through c.
+    smooth: smoothing constants on the comparison counts (see pcm_comparisons()); None for none.
+
+    Returns dict(b, ll, objective, converged, iterations, info, A, c, theta, cpat): info the negative Hessian of
+    the objective with respect to theta.
     """
     from scipy.linalg import cho_factor, cho_solve, LinAlgError
 
-    D, t, u = pcm_comparisons(X, Ks, cpat)
+    D, t, u = pcm_comparisons(X, Ks, cpat, smooth)
     p = D.shape[1]
-    A = zero_sum_basis(p)
     Pb = np.zeros((p, p)) if Pb is None else np.asarray(Pb, float)
     n = t + u
     b0 = np.asarray(b0, float)
-    th = A.T @ (b0 - b0.mean())
+    if A is None:
+        A = zero_sum_basis(p)
+        c = np.zeros(p) if c is None else np.asarray(c, float)
+        th = A.T @ (b0 - b0.mean() - c)
+    else:
+        A = np.asarray(A, float)
+        if A.shape[0] != p:
+            raise ValueError(f"A has {A.shape[0]} rows; it needs one per threshold ({p}).")
+        c = np.zeros(p) if c is None else np.asarray(c, float)
+        if c.shape != (p,):
+            raise ValueError(f"c has shape {c.shape}; it needs one value per threshold ({p},).")
+        th = np.linalg.lstsq(A, b0 - c, rcond=None)[0]
 
     def evaluate(th):
-        b = A @ th
+        b = A @ th + c
         eta = D @ b
         s = 1.0 / (1.0 + np.exp(-eta))
         ll = float((-t * np.logaddexp(0, -eta) - u * np.logaddexp(0, eta)).sum())
@@ -1900,10 +1926,11 @@ def fit_pcm(X, Ks, b0, Pb=None, tol=1e-9, max_iter=100, max_abs=30.0, cpat=False
         if change < tol:
             converged = True
             break
-        if np.max(np.abs(A @ th)) > max_abs:
+        if np.max(np.abs(A @ th + c)) > max_abs:
             break  # diverging: no finite maximum
-    b = A @ th
-    return dict(b=b, ll=ll, objective=f, converged=bool(converged), iterations=it, info=info, A=A, cpat=cpat)
+    b = A @ th + c
+    return dict(b=b, ll=ll, objective=f, converged=bool(converged), iterations=it, info=info, A=A, c=c,
+                theta=th, cpat=cpat, smooth=smooth)
 
 
 def pcm_person_scores(X, Ks, b, cpat=False):
@@ -1971,7 +1998,8 @@ def pcm_person_bread(X, Ks, b, cpat=False):
 
 
 def pcm_sandwich(X, Ks, b, info, A, cpat=False, small_sample=False, kc_scores=None):
-    """Sandwich (Godambe) covariance of the PCM RCL thresholds b = A theta: A info^{-1} M info^{-1} A', info the
+    """Sandwich (Godambe) covariance of the PCM RCL thresholds b = A theta + c (c fixed, so it adds no variance):
+    A info^{-1} M info^{-1} A', info the
     negative Hessian of the (penalised) objective from fit_pcm(), M the sum over persons of the outer products of
     their scores (pcm_person_scores, once per distinct response row). small_sample=True applies the
     Kauermann-Carroll correction to the scores (kc_scores: Rasch._kc_scores), with each person's bread from

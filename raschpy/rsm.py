@@ -4220,6 +4220,13 @@ class RSM(Rasch):
         """Item locations (global_fit(method='martin-lof', split='median'))."""
         return self.items
 
+    def _composite_dif_free_design(self, names, Ks):
+        """dif_test()'s composite tests: RSM's free directions, the item locations and the shared thresholds
+        (less the common shift), in the stacked uncentred thresholds."""
+        from raschpy.pcm import PCM
+
+        return PCM._scale_group_design(list(names), list(Ks), {"all": list(names)})
+
     def _cml_max_scores(self, items):
         """Maximum score of each item (Martin-Lof score tables)."""
         return np.full(len(items), float(self.max_score))
@@ -4638,7 +4645,7 @@ class RSM(Rasch):
         locations are shifted by the difference between the pooled and
         group models' mean locations over the shared items, since each
         model is centred over the items it was fitted to.
-        In null simulations it was mildly liberal when the groups shared
+        With estimation='pair', in null simulations it was mildly liberal when the groups shared
         few items (0.09-0.13 at alpha = 0.05 with 2 of 10 items shared,
         across the three estimation methods) and at or below nominal
         otherwise (0.015-0.05 with 6 or 10). For a test with a nominal
@@ -4744,8 +4751,22 @@ class RSM(Rasch):
             The existing 'Flagged' column in dif_table always reflects the
             Wald test; 'Flagged_LR' is added when test is 'lr' or 'both'.
             Does not affect threshold_dif_table.
-            test='lr'/'both' is mildly liberal; test='wald' (the default)
-            is preferred.
+            With estimation='pair', test='lr'/'both' is mildly liberal;
+            test='wald' (the default) is preferred.
+            With estimation='cp-full-rcl' or 'cpat-rcl', the per-item and
+            omnibus LR tests are instead composite likelihood ratios between
+            nested fits of the pairwise conditional likelihood, which
+            involve no person locations: the pooled fit of the reference and
+            focal persons against the same fit plus a focal-group location
+            shift on the item (the items the anchor selection left out
+            shifted freely in both fits, so that, as for the Wald test, the
+            groups are linked through the anchors) or on every shared item
+            (omnibus), referred to a weighted sum of chi-square(1) variables
+            (Kent, 1982). In null simulations (12 items; SLM, RSM, PCM and
+            PCM with scale groups; 400 and 1,200 persons; all items or 4
+            shared) they rejected 0.030-0.054 (per item) and 0.013-0.073
+            (omnibus) at alpha = 0.05, and the per-item test matched the
+            Wald test's power and its false flags of DIF-free items.
         omnibus : bool, default True
             If True, also runs an Andersen-style omnibus LR test
             (reference vs. focal, every item jointly) per focal group for
@@ -4983,7 +5004,9 @@ class RSM(Rasch):
             "dif_test",
         )
 
-        needs_ll = test in ("lr", "both") or omnibus
+        composite = getattr(self, "estimation", None) in ("cp-full-rcl", "cpat-rcl")
+        cpat = getattr(self, "estimation", None) == "cpat-rcl"
+        needs_ll = (test in ("lr", "both") or omnibus) and not composite
         pe_kw = dict(
             warm_corr=warm_corr,
             tolerance=tolerance,
@@ -5085,7 +5108,20 @@ class RSM(Rasch):
             item_category_col = wald_result["category_col"]
             anchor_selection_dict[focal] = wald_result["anchor_table"]
 
-            if omnibus:
+            p_comp = None
+            if omnibus and composite:
+                # 'cp-full-rcl'/'cpat-rcl': nested fits of the pairwise conditional (composite) likelihood
+                X_c, names_c, Ks_c, foc_c = self._composite_dif_data(ref_idx, focal_idx)
+                r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, list(common_items), scope="item", cpat=cpat)
+                lr_omni, df_omni, p_comp = r_c["lr"], r_c["df"], r_c["p"]
+                if not r_c["converged"]:
+                    warnings.warn(
+                        "A composite likelihood fit for the omnibus test did not converge; its likelihood "
+                        "ratio may be unreliable.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+            elif omnibus:
                 combined_idx = ref_idx.append(focal_idx)
                 m_full = RSM(
                     self._answered_items(self.responses.loc[combined_idx]),
@@ -5120,7 +5156,8 @@ class RSM(Rasch):
                     )
                     lr_omni = max(0.0, -2 * (ll_full - (ll_ref_omni + ll_focal_omni)))
                     df_omni = len(common_items) - 1
-                p_omni = float(chi2.sf(lr_omni, df_omni))
+            if omnibus:
+                p_omni = float(chi2.sf(lr_omni, df_omni)) if p_comp is None else float(p_comp)
                 omnibus_rows[focal] = {
                     "LR": lr_omni,
                     "df": df_omni,
@@ -5128,7 +5165,23 @@ class RSM(Rasch):
                     "Flagged": p_omni <= alpha,
                 }
 
-            if test in ("lr", "both"):
+            if test in ("lr", "both") and composite:
+                # per-item composite likelihood ratio: the pooled fit against a focal location shift on the item
+                X_c, names_c, Ks_c, foc_c = self._composite_dif_data(ref_idx, focal_idx)
+                # linked through the anchors only, as the Wald test: the items the selection left out shift freely
+                anchors = set(selected)
+                lr_rows, h0_c = {}, None
+                for item in common_items:
+                    free_c = [c for c in common_items if c != item and c not in anchors]
+                    r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, [item], scope="item", cpat=cpat,
+                                              h0=h0_c if item in anchors else None, free=free_c)
+                    if item in anchors:
+                        h0_c = r_c["h0"]  # the same H0 for every anchor item
+                    lr_rows[item] = {"LR": r_c["lr"], "p_LR": float(r_c["p"])}
+                lr_table = self._dif_lr_table(
+                    lr_rows, common_items, correction, alpha, diff, logit_threshold
+                )
+            elif test in ("lr", "both"):
                 ll_h1 = ll_ref + ll_focal
                 ref_scratch = RSM(ref_model.responses, max_score=self.max_score)
                 ref_scratch.thresholds = ref_model.thresholds
@@ -6282,14 +6335,14 @@ class RSM(Rasch):
         interval=None,
     ):
         """
-        Export item, threshold, person, and test statistics to file.
+        Export item, threshold, category, person, and test statistics to file.
 
         Parameters
         ----------
         filename : str
             Output filename or path.
         format : str, default 'csv'
-            'csv' saves four separate CSV files. 'xlsx' saves to a single workbook.
+            'csv' saves five separate CSV files. 'xlsx' saves to a single workbook.
         dp : int, default 3
             Decimal places.
         warm_corr : bool, default True
@@ -6347,6 +6400,18 @@ class RSM(Rasch):
                 ),
             ),
             (
+                "category_stats",
+                "category_stats_df",
+                dict(
+                    dp=dp,
+                    constant=constant,
+                    threshold_constant=threshold_constant,
+                    method=method,
+                    no_of_samples=no_of_samples,
+                    interval=interval,
+                ),
+            ),
+            (
                 "person_stats",
                 "person_stats_df",
                 dict(
@@ -6384,6 +6449,7 @@ class RSM(Rasch):
             with pd.ExcelWriter(filename, engine="openpyxl") as writer:
                 self.item_stats.to_excel(writer, sheet_name="Item statistics")
                 self.threshold_stats.to_excel(writer, sheet_name="Threshold statistics")
+                self.category_stats.to_excel(writer, sheet_name="Category statistics")
                 self.person_stats.to_excel(writer, sheet_name="Person statistics")
                 self.test_stats.to_excel(writer, sheet_name="Test statistics")
         else:
@@ -6391,6 +6457,7 @@ class RSM(Rasch):
                 filename = filename[:-4]
             self.item_stats.to_csv(f"{filename}_item_stats.csv")
             self.threshold_stats.to_csv(f"{filename}_threshold_stats.csv")
+            self.category_stats.to_csv(f"{filename}_category_stats.csv")
             self.person_stats.to_csv(f"{filename}_person_stats.csv")
             self.test_stats.to_csv(f"{filename}_test_stats.csv")
 

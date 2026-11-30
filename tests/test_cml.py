@@ -1275,7 +1275,12 @@ def test_pcm_ridge_argument_checks():
         c = PCM(X, max_score_vector=[3] * 6)
         c.calibrate(estimation="cml", ridge=0.7)
     assert a.ridge == b.ridge and c.ridge == 0.7
-    for bad in ("minimise_error", -0.1, True, None):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        d = PCM(X, max_score_vector=[3] * 6)
+        d.calibrate(estimation="cml", ridge=None)  # None (the default) resolves to 'minimise_bias'
+    assert d.ridge == b.ridge
+    for bad in ("minimise_error", -0.1, True):
         with pytest.raises(ValueError, match="ridge must be"):
             PCM(X, max_score_vector=[3] * 6).calibrate(estimation="cml", ridge=bad)
     with pytest.warns(UserWarning, match="applies to estimation='cml', 'cp-full-rcl' and 'cpat-rcl' only"):

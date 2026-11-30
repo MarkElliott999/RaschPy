@@ -2803,8 +2803,22 @@ class SLM(Rasch):
             group). The existing 'Flagged' column always reflects the
             Wald test (backward compatible); a separate 'Flagged_LR'
             column is added when test is 'lr' or 'both'.
-            test='lr'/'both' is mildly liberal; test='wald' (the default)
-            is preferred.
+            With estimation='pair', test='lr'/'both' is mildly liberal;
+            test='wald' (the default) is preferred.
+            With estimation='cp-full-rcl' or 'cpat-rcl', the per-item and
+            omnibus LR tests are instead composite likelihood ratios between
+            nested fits of the pairwise conditional likelihood, which
+            involve no person locations: the pooled fit of the reference and
+            focal persons against the same fit plus a focal-group location
+            shift on the item (the items the anchor selection left out
+            shifted freely in both fits, so that, as for the Wald test, the
+            groups are linked through the anchors) or on every shared item
+            (omnibus), referred to a weighted sum of chi-square(1) variables
+            (Kent, 1982). In null simulations (12 items; SLM, RSM, PCM and
+            PCM with scale groups; 400 and 1,200 persons; all items or 4
+            shared) they rejected 0.030-0.054 (per item) and 0.013-0.073
+            (omnibus) at alpha = 0.05, and the per-item test matched the
+            Wald test's power and its false flags of DIF-free items.
         omnibus : bool, default True
             If True, also runs an Andersen-style omnibus LR test
             (reference vs. focal, every item jointly) per focal group,
@@ -3001,7 +3015,9 @@ class SLM(Rasch):
             "dif_test",
         )
 
-        needs_ll = test in ("lr", "both") or omnibus
+        composite = getattr(self, "estimation", None) in ("cp-full-rcl", "cpat-rcl")
+        cpat = getattr(self, "estimation", None) == "cpat-rcl"
+        needs_ll = (test in ("lr", "both") or omnibus) and not composite
         pe_kw = dict(
             warm_corr=warm_corr,
             tolerance=tolerance,
@@ -3094,7 +3110,20 @@ class SLM(Rasch):
             category_col = wald_result["category_col"]
             anchor_selection_dict[focal] = wald_result["anchor_table"]
 
-            if omnibus:
+            p_comp = None
+            if omnibus and composite:
+                # 'cp-full-rcl'/'cpat-rcl': nested fits of the pairwise conditional (composite) likelihood
+                X_c, names_c, Ks_c, foc_c = self._composite_dif_data(ref_idx, focal_idx)
+                r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, list(common_items), scope="item", cpat=cpat)
+                lr_omni, df_omni, p_comp = r_c["lr"], r_c["df"], r_c["p"]
+                if not r_c["converged"]:
+                    warnings.warn(
+                        "A composite likelihood fit for the omnibus test did not converge; its likelihood "
+                        "ratio may be unreliable.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+            elif omnibus:
                 combined_idx = ref_idx.append(focal_idx)
                 m_full = SLM(
                     self._answered_items(self.responses.loc[combined_idx]),
@@ -3129,7 +3158,8 @@ class SLM(Rasch):
                     )
                     lr_omni = max(0.0, -2 * (ll_full - (ll_ref_omni + ll_focal_omni)))
                     df_omni = len(common_items) - 1
-                p_omni = float(chi2.sf(lr_omni, df_omni))
+            if omnibus:
+                p_omni = float(chi2.sf(lr_omni, df_omni)) if p_comp is None else float(p_comp)
                 omnibus_rows[focal] = {
                     "LR": lr_omni,
                     "df": df_omni,
@@ -3137,7 +3167,23 @@ class SLM(Rasch):
                     "Flagged": p_omni <= alpha,
                 }
 
-            if test in ("lr", "both"):
+            if test in ("lr", "both") and composite:
+                # per-item composite likelihood ratio: the pooled fit against a focal location shift on the item
+                X_c, names_c, Ks_c, foc_c = self._composite_dif_data(ref_idx, focal_idx)
+                # linked through the anchors only, as the Wald test: the items the selection left out shift freely
+                anchors = set(selected)
+                lr_rows, h0_c = {}, None
+                for item in common_items:
+                    free_c = [c for c in common_items if c != item and c not in anchors]
+                    r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, [item], scope="item", cpat=cpat,
+                                              h0=h0_c if item in anchors else None, free=free_c)
+                    if item in anchors:
+                        h0_c = r_c["h0"]  # the same H0 for every anchor item
+                    lr_rows[item] = {"LR": r_c["lr"], "p_LR": float(r_c["p"])}
+                lr_table = self._dif_lr_table(
+                    lr_rows, common_items, correction, alpha, diff, logit_threshold
+                )
+            elif test in ("lr", "both"):
                 ll_h1 = ll_ref + ll_focal
                 ref_scratch = SLM(ref_model.responses, validate=False)
                 focal_scratch = SLM(focal_model.responses, validate=False)

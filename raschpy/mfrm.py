@@ -20943,12 +20943,12 @@ class MFRM(Rasch):
         interval=None,
     ):
         """
-        Export item, threshold, facet_element, person, and test statistics to file.
+        Export item, threshold, category, facet_element, person, and test statistics to file.
 
-        Auto-triggers all stats_df methods if not yet run. Saves all five
+        Auto-triggers all stats_df methods if not yet run. Saves all six
         tables to either a single Excel workbook or separate CSV files. For
         model in ('centrality', 'pseudo_halo', 'bistretch'), also saves a
-        sixth table/file -- rater_stats_{model}_full_vector, the
+        seventh table/file -- rater_stats_{model}_full_vector, the
         reconstructed full-length location vector (see rater_stats_df).
 
         Parameters
@@ -20958,7 +20958,7 @@ class MFRM(Rasch):
         filename : str, default ''
             Output filename or path (without extension for CSV).
         format : str, default 'csv'
-            'csv' saves five separate CSV files. 'xlsx' saves to a single
+            'csv' saves six separate CSV files. 'xlsx' saves to a single
             workbook with separate sheets.
         alias : bool, default False
             For centrality/pseudo_halo/bistretch only: passed straight
@@ -21052,6 +21052,11 @@ class MFRM(Rasch):
                     plot=plot,
                 ),
             ),
+            (
+                f"category_stats_{model}",
+                "category_stats_df",
+                dict(no_of_samples=no_of_samples, interval=interval),
+            ),
             (f"person_stats_{model}", "person_stats_df", {}),
             (f"test_stats_{model}", "test_stats_df", {}),
         ]:
@@ -21070,6 +21075,9 @@ class MFRM(Rasch):
                 )
                 getattr(self, f"rater_stats_{model}").to_excel(
                     writer, sheet_name="Rater statistics"
+                )
+                getattr(self, f"category_stats_{model}").to_excel(
+                    writer, sheet_name="Category statistics"
                 )
                 getattr(self, f"person_stats_{model}").to_excel(
                     writer, sheet_name="Person statistics"
@@ -21093,6 +21101,9 @@ class MFRM(Rasch):
                 getattr(self, f"rater_stats_{model}_full_vector").to_csv(
                     f"{filename}_rater_stats_full_vector.csv"
                 )
+            getattr(self, f"category_stats_{model}").to_csv(
+                f"{filename}_category_stats.csv"
+            )
             getattr(self, f"person_stats_{model}").to_csv(
                 f"{filename}_person_stats.csv"
             )
