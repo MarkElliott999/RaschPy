@@ -1,4 +1,4 @@
-,Estimate,SE,Infit MS,Outfit MS
-Threshold 1,-2.574,0.068,0.965,0.966
-Threshold 2,0.067,0.043,0.968,0.952
-Threshold 3,2.507,0.068,0.965,0.984
+,Estimate,SE,Infit MS,Outfit MS,Observed increase,Observed increase SE,Expected increase,Increase ratio
+Threshold 1,-2.574,0.068,0.965,0.966,0.742,0.089,0.809,0.917
+Threshold 2,0.067,0.043,0.968,0.952,1.021,0.079,0.98,1.042
+Threshold 3,2.507,0.068,0.965,0.984,1.14,0.141,1.152,0.989

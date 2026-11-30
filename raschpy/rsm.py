@@ -4215,9 +4215,8 @@ class RSM(Rasch):
 
         # --- Person fit ---
         self.csem_vector = 1.0 / (self.info_df.sum(axis=1) ** 0.5)
-        self.rsem_vector = (
-            (self.residual_df**2).sum(axis=1) ** 0.5
-        ) / self.info_df.sum(axis=1)
+        # Wright's (1996) realistic SE, model SE x sqrt(person infit), with the infit conditional on the total
+        self.rsem_vector = self._realistic_sem(self.csem_vector)
 
         self.person_outfit_ms = (self.std_residual_df**2).mean(axis=1)
         self.person_outfit_ms.name = "Outfit MS"
@@ -4249,14 +4248,7 @@ class RSM(Rasch):
             self.item_strata = (4 * self.isi + 1) / 3
             self.item_reliability = self.isi**2 / (1 + self.isi**2)
 
-            # BUG FIX: original RSM formula was:
-            #   (var^0.5 - mean_rsem2) / mean_rsem2^0.5   <- wrong: sqrt taken early
-            # Correct Wright & Masters formula:
-            #   sqrt((var - mean_rsem2) / mean_rsem2)
-            mean_rsem2 = (self.rsem_vector**2).mean()
-            self.psi = ((np.var(self.persons) - mean_rsem2) / mean_rsem2) ** 0.5
-            self.person_strata = (4 * self.psi + 1) / 3
-            self.person_reliability = self.psi**2 / (1 + self.psi**2)
+            self._set_person_separation(self.rsem_vector, self.csem_vector)
 
         self.fit_conditional = False
         if conditional:
@@ -4656,7 +4648,7 @@ class RSM(Rasch):
     @_progress.with_progress
     def dif_test(
         self,
-        covariate,
+        covariate=None,
         reference=None,
         selection_method="wald",
         corr_tol=0.95,
@@ -4689,6 +4681,8 @@ class RSM(Rasch):
         log_lik_tol=None,
         seed=None,
         missing="exclude",
+        split=None,
+        split_prop=0.5,
     ):
         """
         Differential Item Functioning (DIF) test by an exogenous person
@@ -4967,6 +4961,13 @@ class RSM(Rasch):
         missing : {'exclude', 'group'}, default 'exclude'
             Persons with no value for the covariate: 'exclude' leaves them out of the test (one
             UserWarning gives how many); 'group' tests them as a group of their own, labelled 'missing'.
+        split : {None, 'score', 'person_location'}, default None
+            DIF by ability group, in place of covariate: the persons in the lowest and highest split_prop of
+            the mean observed score (or of the person location), as in global_fit(), form the reference group
+            'low' and the focal group 'high' (differences are high minus low); the persons between are left out.
+            Local dependence among items shows as such DIF (see dif_difference_plot()).
+        split_prop : float, default 0.5
+            Share of persons in each group with split (0.5: halves; 1/3 or 1/4: outer thirds or quarters).
         seed : int or None, default None
             Seed passed through to each group's internal std_errors() call.
             None draws fresh entropy each call.
@@ -5044,6 +5045,19 @@ class RSM(Rasch):
             common; possible with more than two groups), with the reason.
             Their omnibus-table rows are NaN.
         """
+        if split is not None:
+            if covariate is not None:
+                raise ValueError("dif_test(): pass covariate or split, not both.")
+            args = {k: v for k, v in locals().items() if k != "self"}
+            args["split"] = None
+            with self._ability_split_covariate(split, split_prop, seed) as name:
+                args["covariate"] = name
+                if args.get("reference") is None:
+                    args["reference"] = "low"
+                return type(self).dif_test(self, **args)
+        if covariate is None:
+            raise ValueError("dif_test(): give covariate (a column of the exogenous data) or split='score'.")
+
         from raschpy.rsm import RSM
 
         welch = self._dif_welch(welch)
@@ -6048,7 +6062,11 @@ class RSM(Rasch):
         if point_measure_corr:
             stats["PM corr"] = self.threshold_point_measure.values.round(dp)
             stats["Exp PM corr"] = self.threshold_exp_point_measure.values.round(dp)
-        self.threshold_stats = stats
+        # increase in mean measure from category k-1 to k, pooled over items (observed, person-clustered SE,
+        # expected, ratio)
+        inc = self._category_increases(*self._pool_parts(list(self._category_parts().values())), dp)
+        inc.index = [f"Threshold {k}" for k in inc.index]
+        self.threshold_stats = stats.join(inc)
         _save_table(self.threshold_stats, filename, file_format)
         return self.threshold_stats
 
@@ -6536,6 +6554,8 @@ class RSM(Rasch):
         ]:
             if not hasattr(self, attr):
                 getattr(self, method_name)(**kwargs)
+        if getattr(self, "category_measures", None) is None:
+            self.category_measures_df(dp=dp)
 
         if format == "xlsx":
             if not filename.endswith(".xlsx"):
@@ -6544,6 +6564,7 @@ class RSM(Rasch):
                 self.item_stats.to_excel(writer, sheet_name="Item statistics")
                 self.threshold_stats.to_excel(writer, sheet_name="Threshold statistics")
                 self.category_stats.to_excel(writer, sheet_name="Category statistics")
+                self.category_measures.to_excel(writer, sheet_name="Category mean measures")
                 self.person_stats.to_excel(writer, sheet_name="Person statistics")
                 self.test_stats.to_excel(writer, sheet_name="Test statistics")
         else:
@@ -6552,6 +6573,7 @@ class RSM(Rasch):
             self.item_stats.to_csv(f"{filename}_item_stats.csv")
             self.threshold_stats.to_csv(f"{filename}_threshold_stats.csv")
             self.category_stats.to_csv(f"{filename}_category_stats.csv")
+            self.category_measures.to_csv(f"{filename}_category_measures.csv")
             self.person_stats.to_csv(f"{filename}_person_stats.csv")
             self.test_stats.to_csv(f"{filename}_test_stats.csv")
 

@@ -12076,6 +12076,13 @@ class MFRM(Rasch):
             if isinstance(val, pd.Series):
                 val = pd.to_numeric(val, errors="coerce")
             setattr(self, f"{name}_{model}", val)
+        # Wright's (1996) realistic SE with the person infit conditional on each person's total over all their
+        # ratings (the facet element x item virtual items; persons cancel), replacing the residual-based one
+        Xv, thr, persons = self._virtual_items(model)
+        cinf = pd.Series(self._conditional_infit(Xv, thr), index=persons)
+        setattr(self, f"person_infit_conditional_{model}", cinf.rename("Conditional infit MS"))
+        csem = getattr(self, f"csem_vector_{model}")
+        setattr(self, f"rsem_vector_{model}", csem * np.sqrt(cinf.reindex(csem.index).fillna(1.0)))
 
     def person_fit_statistics_global(self, **kw):
         """Alias for person_fit_statistics(model='global'). See person_fit_statistics for full documentation."""
@@ -12153,7 +12160,12 @@ class MFRM(Rasch):
         if not hasattr(self, f"threshold_se_{model}"):
             self.std_errors(model=model, **kw)
         person_locations = getattr(self, f"persons_{model}")
+        # person separation and reliability: the main figures from Wright's realistic SEs (person infit conditional
+        # on the total, so unbiased when the data fit), the _model figures from the model SEs
         rsems = getattr(self, f"rsem_vector_{model}")
+        results_model = self.test_fit_statistics(person_locations, getattr(self, f"csem_vector_{model}"), model=model)
+        for name, val in zip(("psi", "person_strata", "person_reliability"), results_model[3:]):
+            setattr(self, f"{name}_model_{model}", val)
         results = self.test_fit_statistics(person_locations, rsems, model=model)
         for name, val in zip(
             [
@@ -19463,6 +19475,12 @@ class MFRM(Rasch):
                 self, f"threshold_exp_point_measure_{model}"
             ).values.round(dp)
 
+        # increase in mean measure from category k-1 to k, pooled over all ratings (observed, person-clustered SE,
+        # expected, ratio); per facet element in category_measures_df()
+        x, th, pid, _, _, nums, dens = self._mfrm_category_parts(model)
+        inc = self._category_increases(x, th, self._expected_from(nums, dens, range(len(nums))), pid, dp)
+        inc.index = [f"Threshold {k}" for k in inc.index]
+        stats = stats.join(inc)
         setattr(self, f"threshold_stats_{model}", stats)
         table = getattr(self, f"threshold_stats_{model}")
         _save_table(table, filename, file_format)
@@ -19503,6 +19521,62 @@ class MFRM(Rasch):
     def threshold_stats_df_mixed(self, **kw):
         """Alias for threshold_stats_df(model='mixed'). See threshold_stats_df for full documentation."""
         return self.threshold_stats_df(model="mixed", **kw)
+
+    def _mfrm_category_parts(self, model):
+        """All ratings as flat arrays (scores, the rated persons' locations, person ids, facet elements, cell
+        numbers) and, per facet element x item cell, the exact expected-mean numerators and denominators
+        (_expected_category_means over the virtual items; persons estimated if missing)."""
+        if not hasattr(self, f"persons_{model}"):
+            if not hasattr(self, f"thresholds_{model}") and model != "mixed":
+                self.calibrate(model=model)
+            self.person_estimates(model=model)
+        Xv, thr, persons = self._virtual_items(model)
+        theta = getattr(self, f"persons_{model}").reindex(persons).to_numpy(float)
+        nums, dens = self._expected_category_means(Xv, thr, theta)
+        R, I = self.no_of_facet_elements, self.no_of_items
+        cell = np.tile(np.arange(R * I), len(persons))
+        x = Xv.ravel()
+        th = np.repeat(theta, R * I)
+        pid = np.repeat(np.asarray(persons), R * I)
+        fe = np.asarray(self.facet_names)[cell // I]
+        ok = ~np.isnan(x) & np.isfinite(th)
+        return x[ok], th[ok], pid[ok], fe[ok], cell[ok], nums, dens
+
+    @staticmethod
+    def _expected_from(nums, dens, cells):
+        num = np.sum([nums[c] for c in cells], axis=0)
+        den = np.sum([dens[c] for c in cells], axis=0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return np.where(den > 0, num / den, np.nan)
+
+    def category_measures_df(self, model="global", by="all", dp=3, filename=None, file_format="csv"):
+        """
+        The mean location of the persons who received each category (observed mean measure), with the mean the
+        model predicts for the same ratings (expected mean measure, sum theta P_k / sum P_k at the person
+        estimates, for the representation model). The observed means should rise with the category; Mean measure
+        disordered marks a category whose recipients are not on average more able than those of the nearest lower
+        category used. Two tables: pooled over all ratings (self.category_measures_{model}) and per facet element,
+        e.g. rater (self.category_measures_{facets}_{model}, rows (facet element, category)): a rater whose higher
+        categories do not go to abler persons. by: which table is returned ('all' or 'facet_element'). Category
+        counts are in category_counts_df().
+        """
+        if by not in ("all", "facet_element"):
+            raise ValueError("by must be 'all' or 'facet_element'.")
+        x, th, pid, fe, cell, nums, dens = self._mfrm_category_parts(model)
+        pooled = self._category_measure_table(x, th, self._expected_from(nums, dens, range(len(nums))), dp)
+        blocks = {}
+        I = self.no_of_items
+        for r, name in enumerate(self.facet_names):
+            sel = fe == name
+            expd = self._expected_from(nums, dens, range(r * I, (r + 1) * I))
+            t = self._category_measure_table(x[sel], th[sel], expd, dp)
+            blocks[name] = t.join(self._category_increases(x[sel], th[sel], expd, pid[sel], dp))
+        per = pd.concat(blocks, names=[str(self.facet).capitalize(), "Category"])
+        setattr(self, f"category_measures_{model}", pooled)
+        setattr(self, f"category_measures_{self.facets}_{model}", per)
+        out = pooled if by == "all" else per
+        _save_table(out, filename, file_format)
+        return out
 
     def category_stats_df(
         self,
@@ -21010,6 +21084,8 @@ class MFRM(Rasch):
             if not hasattr(self, attr):
                 getattr(self, method_name)(model=model, **kw, **extra)
 
+        if getattr(self, f"category_measures_{model}", None) is None:
+            self.category_measures_df(model=model, dp=dp)
         if format == "xlsx":
             if not filename.endswith(".xlsx"):
                 filename += ".xlsx"
@@ -21025,6 +21101,10 @@ class MFRM(Rasch):
                 )
                 getattr(self, f"category_stats_{model}").to_excel(
                     writer, sheet_name="Category statistics"
+                )
+                getattr(self, f"category_measures_{model}").to_excel(writer, sheet_name="Category mean measures")
+                getattr(self, f"category_measures_{self.facets}_{model}").to_excel(
+                    writer, sheet_name=f"Category mean measures by {self.facet}"[:31]
                 )
                 getattr(self, f"person_stats_{model}").to_excel(
                     writer, sheet_name="Person statistics"
@@ -21050,6 +21130,10 @@ class MFRM(Rasch):
                 )
             getattr(self, f"category_stats_{model}").to_csv(
                 f"{filename}_category_stats.csv"
+            )
+            getattr(self, f"category_measures_{model}").to_csv(f"{filename}_category_measures.csv")
+            getattr(self, f"category_measures_{self.facets}_{model}").to_csv(
+                f"{filename}_category_measures_{self.facets}.csv"
             )
             getattr(self, f"person_stats_{model}").to_csv(
                 f"{filename}_person_stats.csv"

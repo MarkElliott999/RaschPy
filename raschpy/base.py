@@ -1,4 +1,6 @@
 import colorsys
+import contextlib
+import inspect
 import functools
 import re
 import copy
@@ -1927,9 +1929,12 @@ class Rasch:
         """
         Combine items into super-items (testlets): groups {new item name: [items]}; each super-item's response is
         the sum of its items' responses (missing if any of them is missing) and its maximum score the sum of
-        theirs, placed where its first item was. The result is a PCM: on PCM the edit is as drop_items() (with
-        new_object and name as there); on SLM and RSM it always makes a new PCM object, stored in self.derived and
-        returned. Not available for MFRM. The groups are listed in combined_items.
+        theirs, placed where its first item was. Combining is a common way of handling local dependence within a
+        set, but the sum of dependent items is not in general a partial credit item, so the dependence becomes misfit
+        of the super-item rather than disappearing; superitem_test() measures it. The result is a PCM: on PCM the
+        edit is as drop_items() (with new_object and name as there); on SLM and RSM it always makes a new PCM
+        object, stored in self.derived and returned. Not available for MFRM. The groups are listed in
+        combined_items.
 
         Returns the object edited (self, or the new object).
         """
@@ -2128,6 +2133,603 @@ class Rasch:
         cells = [tuple(cells)] if isinstance(cells, tuple) else [tuple(c) for c in cells]
         return self._undo_from(("delete_responses", "cells"), cells, "undo_delete_responses", new_object, name,
                                "cells")
+
+    # ------------------------------------------------------------------
+    # Local item dependence within item sets: superitem analysis
+    # ------------------------------------------------------------------
+    def _uncentred_item_thresholds(self):
+        """{item: array of its Rasch-Andrich thresholds on the logit scale} (P(k)/P(k-1) = exp(b - d_k)), from the
+        current calibration."""
+        if self.model == "SLM":
+            return {i: np.array([float(v)]) for i, v in self.items.items()}
+        if self.model == "RSM":
+            tau = np.asarray(self.thresholds, float)
+            tau = tau[-int(self.max_score):]
+            return {i: float(v) + tau for i, v in self.items.items()}
+        if self.model == "PCM":
+            t = self.thresholds_uncentred
+            return {i: t.loc[i].dropna().to_numpy(float) for i in t.index}
+        raise ValueError(f"superitem analysis is not available for {self.model}.")
+
+    @staticmethod
+    def _superitem_thresholds(thresholds):
+        """
+        The thresholds of the superitem whose response function is that of the sum of independent Rasch items with
+        these thresholds (one array per item): its category terms are the convolution of the items' terms
+        a_k = exp(-sum_{r<=k} d_r), and its thresholds are ln(S_{K-1} / S_K). Exact: the convolution is done on the
+        log scale (log-sum-exp), adding positive terms only.
+        """
+        log_s = np.zeros(1)
+        for d in thresholds:
+            log_a = np.concatenate([[0.0], -np.cumsum(np.asarray(d, float))])
+            n = len(log_s) + len(log_a) - 1
+            out = np.full(n, -np.inf)
+            for k, la in enumerate(log_a):
+                seg = log_s + la
+                cur = out[k: k + len(log_s)]
+                m = np.maximum(cur, seg)
+                with np.errstate(invalid="ignore"):
+                    out[k: k + len(log_s)] = np.where(
+                        np.isneginf(m), -np.inf, m + np.log(np.exp(cur - m) + np.exp(seg - m)))
+            log_s = out
+        return log_s[:-1] - log_s[1:]
+
+    def _superitem_groups(self, groups):
+        """groups as a dict {set name: [items]} or a Series item -> set name (NaN: in no set) -> dict, checked."""
+        if isinstance(groups, pd.Series):
+            groups = {str(g): list(groups.index[groups == g]) for g in pd.unique(groups.dropna())}
+        if not isinstance(groups, dict) or not groups:
+            raise ValueError("superitem_test(): groups must be a dict {set name: [items]} or a Series item -> set name.")
+        out, seen = {}, []
+        for name, items in groups.items():
+            items = self._resolve_names(items, self.responses.columns, "items", "superitem_test")
+            if len(items) < 2:
+                raise ValueError(f"superitem_test(): set {name!r} needs at least two items.")
+            out[name] = items
+            seen += items
+        if len(seen) != len(set(seen)):
+            raise ValueError("superitem_test(): an item is in more than one set.")
+        return out
+
+    def _superitem_fit_parent(self, data, kw):
+        """A refit of this model on data (bootstrap), with its constructor and calibrate settings."""
+        maxs = self._max_dict()
+        state = dict(data=data, maxs=maxs, exog=None, init_drop=[])
+        ctor = self._state_kwargs(state, type(self))
+        ctor.update(validate=False, exogenous=None)
+        obj = type(self).__new__(type(self))
+        obj.__init__(data, keep_original_data=False, **ctor)
+        obj.calibrate(**kw)
+        return obj
+
+    def _superitem_child(self, data, groups, maxs, kw):
+        """The superitems' data (each set summed, missing if any item is missing) fitted as a PCM, with the
+        calibrate settings of this model that PCM takes."""
+        from raschpy.pcm import PCM
+
+        state = dict(data=data, maxs=dict(maxs), exog=None, init_drop=[], records={k: t() for k, t in
+                                                                               self._EDIT_RECORDS.items()})
+        self._apply_step(state, dict(method="combine_items", groups=groups))
+        ctor = dict(extreme_persons=self._init_kwargs.get("extreme_persons", True),
+                    no_of_classes=self._init_kwargs.get("no_of_classes", 5), validate=False, exogenous=None,
+                    max_score_vector=[int(state["maxs"][c]) for c in state["data"].columns])
+        child = PCM.__new__(PCM)
+        child.__init__(state["data"], keep_original_data=False, **ctor)
+        params = inspect.signature(PCM.calibrate).parameters
+        ckw = {k: v for k, v in kw.items() if k in params and k != "scale_groups"}
+        if ckw.get("estimation") == "cml" and "unused_categories" in params:
+            # a superitem category nobody used: keep the item (probability 0), not drop it
+            ckw.setdefault("unused_categories", "null")
+        child.calibrate(**ckw)
+        return child
+
+    def _superitem_stats(self, parent, child, groups):
+        """Per set: centred theoretical and estimated thresholds, range ratio, slope."""
+        thr = parent._uncentred_item_thresholds()
+        est_all = child.thresholds_uncentred
+        out = {}
+        for name, items in groups.items():
+            theo = self._superitem_thresholds([thr[i] for i in items])
+            est = est_all.loc[name].to_numpy(float)[: len(theo)] if name in est_all.index else np.full(len(theo), np.nan)
+            # compare only the thresholds between categories observed in the summed data: a threshold next to an
+            # unused category is not estimated by the data
+            used = np.unique(child.responses[name].dropna().astype(int)) if name in child.responses else np.zeros(0)
+            k = np.arange(1, len(theo) + 1)
+            keep = (k > (used.min() if len(used) else 1e9)) & (k <= (used.max() if len(used) else -1)) & np.isfinite(est)
+            if keep.sum() < 2:
+                out[name] = (np.full(len(theo), np.nan), np.full(len(theo), np.nan), np.nan, np.nan, int(keep.sum()))
+                continue
+            t, e = theo[keep] - theo[keep].mean(), est[keep] - est[keep].mean()
+            ratio = float((e.max() - e.min()) / (t.max() - t.min()))
+            slope = float((e @ t) / (t @ t))
+            tt, ee = np.full(len(theo), np.nan), np.full(len(theo), np.nan)
+            tt[keep], ee[keep] = t, e
+            out[name] = (tt, ee, ratio, slope, int(keep.sum()))
+        return out
+
+    def _superitem_sandwich(self, child, groups, obs):
+        """Standard errors of each set's slope and range ratio, valid under dependence: the parent fit and the
+        superitem fit taken as one stacked estimator, each person's first-order influence on both sets of
+        thresholds (_threshold_influence) carried through the convolution and the statistic (delta method,
+        derivatives by central differences), and the squared per-person totals summed (the sandwich)."""
+        names_p = list(self.item_names)
+        Phi_p, _ = self._threshold_influence(np.array(self.responses.loc[:, names_p], float), names_p)
+        thr_p = self._cml_threshold_list(names_p)
+        off_p = np.concatenate([[0], np.cumsum([len(t) for t in thr_p])]).astype(int)
+        names_c = list(child.item_names)
+        Phi_c, _ = child._threshold_influence(np.array(child.responses.loc[:, names_c], float), names_c)
+        thr_c = child._cml_threshold_list(names_c)
+        off_c = np.concatenate([[0], np.cumsum([len(t) for t in thr_c])]).astype(int)
+        idx_p, idx_c = pd.Index(self.responses.index), pd.Index(child.responses.index)
+        out = {}
+        for name, items in groups.items():
+            tt, ee, ratio, slope, n_thr = obs[name]
+            keep = np.isfinite(tt)
+            if n_thr < 2 or name not in names_c:
+                out[name] = (np.nan, np.nan)
+                continue
+            pos = [names_p.index(i) for i in items]
+            cols_p = np.concatenate([np.arange(off_p[i], off_p[i + 1]) for i in pos])
+            sizes = [len(thr_p[i]) for i in pos]
+            t0 = np.concatenate([thr_p[i] for i in pos]).astype(float)
+            j = names_c.index(name)
+            cols_c = np.arange(off_c[j], off_c[j + 1])
+            e0 = np.asarray(thr_c[j], float)[: len(keep)]
+
+            def stats(tflat, evec):
+                parts = np.split(tflat, np.cumsum(sizes)[:-1])
+                theo = self._superitem_thresholds(parts)[keep]
+                est = evec[keep]
+                t, e = theo - theo.mean(), est - est.mean()
+                return np.array([(e.max() - e.min()) / (t.max() - t.min()), (e @ t) / (t @ t)])
+
+            h = 1e-5
+            gt = np.zeros((2, len(t0)))
+            for a in range(len(t0)):
+                d = np.zeros(len(t0)); d[a] = h
+                gt[:, a] = (stats(t0 + d, e0) - stats(t0 - d, e0)) / (2 * h)
+            ge = np.zeros((2, len(e0)))
+            for a in np.nonzero(keep)[0]:
+                d = np.zeros(len(e0)); d[a] = h
+                ge[:, a] = (stats(t0, e0 + d) - stats(t0, e0 - d)) / (2 * h)
+            infl_p = pd.DataFrame(Phi_p[:, cols_p] @ gt.T, index=idx_p)
+            ec = np.nan_to_num(Phi_c[:, cols_c][:, : len(e0)])
+            infl_c = pd.DataFrame(ec @ ge.T, index=idx_c)
+            total = infl_p.add(infl_c, fill_value=0.0).to_numpy()
+            total = total - total.mean(0)
+            se = np.sqrt((total ** 2).sum(0))
+            out[name] = (float(se[0]), float(se[1]))
+        return out
+
+    @_progress.with_progress
+    def superitem_test(self, groups, no_of_samples=500, alternative="less", correction="bh",
+                       alpha=0.05, interval=0.95, seed=None, progress=None):
+        """
+        Local item dependence (LID) within item sets defined in advance (e.g. items sharing a stimulus), measured
+        against the Rasch model itself. Under local independence the sum of a set's item scores is exactly a
+        partial credit item, the theoretical superitem, whose thresholds follow from the items' estimates. The
+        set's items are combined into that superitem in the data (combine_items()) and fitted; dependence widens
+        the spread of the summed scores, which compresses the estimated superitem's thresholds relative to the
+        theoretical ones. Small dependence spread over many item pairs adds up in the sum, so the test can detect
+        dependence that no single pair shows (e.g. in Yen's Q3).
+
+        Statistics per set: the threshold range ratio (range of the estimated superitem's thresholds over that of
+        the theoretical ones; 1 under independence, smaller with dependence) and the slope of the estimated on
+        the theoretical thresholds (both centred); Flagged is on the slope's adjusted p-value (it uses every
+        threshold, the range ratio only the extreme ones, and had more power in validation). p-values by parametric
+        bootstrap: data are simulated from this calibration (local independence holds), and the model and the
+        superitems refitted in each sample; the p-value is the share of simulated statistics at or beyond the
+        observed one (nominal false-positive rates in validation). Intervals (interval=0.95; None for none) are Wald
+        intervals from sandwich standard errors that do not assume the summed scores follow the model: the parent
+        and superitem fits are taken as one stacked estimator, and each person's influence on both is carried
+        through the convolution and the statistic (delta method). no_of_samples=0 skips the bootstrap.
+        Only the thresholds between categories observed in the summed data are compared.
+        alternative 'less' (default: dependence compresses), 'greater' or 'two-sided'. All sets are combined in
+        one superitem model (self.superitem_model). correction: 'bh' (default), 'bonferroni' or None across sets.
+        For SLM, PCM and RSM; the calibration settings of this object are used throughout.
+
+        Sets self.superitem_table (one row per set), self.superitem_thresholds (theoretical and estimated centred
+        thresholds per set), self.superitem_model and self.superitem_info. Returns self.superitem_table.
+        """
+        if self.model not in ("SLM", "PCM", "RSM"):
+            raise ValueError("superitem_test() is for SLM, PCM and RSM.")
+        if alternative not in ("less", "greater", "two-sided"):
+            raise ValueError("alternative must be 'less', 'greater' or 'two-sided'.")
+        if correction not in ("bh", "bonferroni", None):
+            raise ValueError("correction must be 'bh', 'bonferroni' or None.")
+        if "_pre_fit_attrs" not in vars(self):
+            self.calibrate()
+        groups = self._superitem_groups(groups)
+        kw = self._calibration_kw()
+        data = self._edit_source()
+        maxs = self._max_dict()
+        child = self._superitem_child(data, groups, maxs, kw)
+        obs = self._superitem_stats(self, child, groups)
+        rng = np.random.default_rng(seed)
+        draws = {name: [] for name in groups}
+        failed = 0
+        # parametric bootstrap: data simulated from this calibration (local independence holds), same missing cells
+        if getattr(self, "persons", None) is None:
+            self.person_estimates()
+        resp = self.responses
+        theta = self.persons.reindex(resp.index).to_numpy(float)
+        thr = self._uncentred_item_thresholds()
+        mask = resp.notna().to_numpy()
+        for _ in _progress.track(range(int(no_of_samples)), "Superitem bootstrap", unit="samples"):
+            try:
+                sim = np.full(resp.shape, np.nan)
+                for j, item in enumerate(resp.columns):
+                    dj = thr[item]
+                    lp = np.c_[np.zeros(len(theta)), np.cumsum(theta[:, None] - dj[None, :], 1)]
+                    p = np.exp(lp - lp.max(1, keepdims=True))
+                    p /= p.sum(1, keepdims=True)
+                    sim[:, j] = (p.cumsum(1) > rng.random((len(theta), 1))).argmax(1)
+                sim[~mask] = np.nan
+                d = pd.DataFrame(sim, index=[f"s{j}" for j in range(len(theta))], columns=resp.columns)
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    par = self._superitem_fit_parent(d, kw)
+                    ch = self._superitem_child(d, groups, maxs, kw)
+                    st = self._superitem_stats(par, ch, groups)
+                for name in groups:
+                    draws[name].append((st[name][2], st[name][3]))
+            except Exception:
+                failed += 1
+        ses = self._superitem_sandwich(child, groups, obs) if interval is not None else {}
+        zq = float(norm.ppf(0.5 + interval / 2)) if interval is not None else None
+        rows, thr_rows = {}, {}
+        B = no_of_samples - failed
+        for name, items in groups.items():
+            t, e, ratio, slope, n_thr = obs[name]
+            dr = np.array(draws[name], float).reshape(-1, 2)
+            dr = dr[np.isfinite(dr).all(1)]
+            row = {"Items": ", ".join(map(str, items)), "Max score": int(sum(maxs[i] for i in items)),
+                   "Thresholds compared": n_thr, "Range ratio": ratio, "Slope": slope}
+            if interval is not None:
+                lab_lo, lab_hi = f"{round((1 - interval) * 50, 1)}%", f"{round((1 + interval) * 50, 1)}%"
+                for col, k, v in (("Range ratio", 0, ratio), ("Slope", 1, slope)):
+                    se = ses[name][k]
+                    row[f"{col} SE"] = se
+                    row[f"{col} {lab_lo}"], row[f"{col} {lab_hi}"] = v - zq * se, v + zq * se
+            for col, k, v in (("Range ratio", 0, ratio), ("Slope", 1, slope)):
+                x = dr[:, k]
+                ge, le = int((x <= v).sum()), int((x >= v).sum())
+                if not len(x):
+                    row[f"p ({col.lower()})"] = np.nan
+                    continue
+                p_less, p_greater = (ge + 1) / (len(x) + 1), (le + 1) / (len(x) + 1)
+                p = {"less": p_less, "greater": p_greater, "two-sided": min(1.0, 2 * min(p_less, p_greater))}[alternative]
+                row[f"p ({col.lower()})"] = p
+            rows[name] = row
+            for k, (tk, ek) in enumerate(zip(t, e), 1):
+                if np.isfinite(tk):
+                    thr_rows[(name, k)] = {"Theoretical": float(tk), "Estimated": float(ek)}
+        table = pd.DataFrame.from_dict(rows, orient="index")
+        table.index.name = "Set"
+        for col in ("range ratio", "slope"):
+            p = table[f"p ({col})"]
+            if correction == "bh":
+                table[f"p ({col}, BH)"] = self._bh_correction(p)
+            elif correction == "bonferroni":
+                table[f"p ({col}, Bonferroni)"] = np.minimum(1.0, p * len(p))
+        padj = {"bh": "p (slope, BH)", "bonferroni": "p (slope, Bonferroni)", None: "p (slope)"}
+        table["Flagged"] = table[padj[correction]] < alpha
+        table["Samples"] = B
+        thresholds = pd.DataFrame.from_dict(thr_rows, orient="index")
+        thresholds.index = pd.MultiIndex.from_tuples(thresholds.index, names=["Set", "Threshold"])
+        self.superitem_table = table
+        self.superitem_thresholds = thresholds
+        self.superitem_model = child
+        self.superitem_info = dict(groups=groups, interval=interval, no_of_samples=int(no_of_samples), failed=failed,
+                                   alternative=alternative, correction=correction, alpha=alpha, seed=seed,
+                                   estimation=kw.get("estimation"))
+        if failed:
+            warnings.warn(f"superitem_test(): {failed} of {no_of_samples} bootstrap samples could not be fitted and "
+                          "were left out.", UserWarning, stacklevel=3)
+        return table
+
+    def superitem_plot(self, sets=None, title=None, figsize=None, filename=None, dpi=300):
+        """
+        Estimated against theoretical superitem thresholds (both centred) for each set tested by superitem_test(),
+        with the identity line: points below it at the top and above it at the bottom mean compression, i.e.
+        dependence. sets: the sets to show (default all), one panel each. Returns the figure.
+        """
+        import matplotlib.pyplot as plt
+
+        if getattr(self, "superitem_thresholds", None) is None:
+            raise ValueError("Run superitem_test() first.")
+        names = list(self.superitem_table.index) if sets is None else self._as_list(sets)
+        n = len(names)
+        fig, axes = plt.subplots(1, n, figsize=figsize or (3.6 * n, 3.6), squeeze=False)
+        for ax, name in zip(axes[0], names):
+            d = self.superitem_thresholds.loc[name]
+            lim = float(np.nanmax(np.abs(d.to_numpy()))) * 1.15 + 0.1
+            ax.plot([-lim, lim], [-lim, lim], color="darkred", lw=1)
+            ax.scatter(d["Theoretical"], d["Estimated"], color="C0", zorder=3)
+            ax.set_xlim(-lim, lim)
+            ax.set_ylim(-lim, lim)
+            ax.set_aspect("equal")
+            ax.grid(True, color="0.85")
+            r = self.superitem_table.loc[name, "Range ratio"]
+            ax.set_title(f"{name}: range ratio {r:.3f}", fontsize=10)
+            ax.set_xlabel("Theoretical threshold")
+            ax.set_ylabel("Estimated threshold")
+        if title:
+            fig.suptitle(title)
+        fig.tight_layout()
+        if filename:
+            fig.savefig(filename, dpi=dpi)
+        return fig
+
+    @contextlib.contextmanager
+    def _ability_split_covariate(self, split, split_prop, seed):
+        """dif_test(split=...): a temporary exogenous column 'Ability group' with the low and high groups of
+        global_fit()'s split (outer split_prop of persons by mean observed score, or by person location); the
+        persons between them are left out of the test."""
+        if split not in ("score", "person_location"):
+            raise ValueError("split must be 'score', 'person_location' or None.")
+        if not 0 < split_prop <= 0.5:
+            raise ValueError("split_prop must be in (0, 0.5].")
+        if self.model == "MFRM":
+            raise ValueError("dif_test(split=...) is for SLM, PCM and RSM.")
+        groups = self._global_fit_groups(split, None, seed, split_prop=split_prop)
+        col = pd.Series(np.nan, index=self.person_names, dtype=object)
+        col.loc[groups["low"]] = "low"
+        col.loc[groups["high"]] = "high"
+        saved = self.__dict__.get("exogenous")
+        ex = saved.copy() if saved is not None else pd.DataFrame(index=self.person_names)
+        ex["Ability group"] = col.reindex(ex.index)
+        self.exogenous = ex
+        try:
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message=r".*missing value for 'Ability group'")
+                yield "Ability group"
+        finally:
+            self.exogenous = saved
+
+    def dif_difference_plot(self, highlight=None, order=None, group=None, title=None, figsize=None, filename=None,
+                            dpi=300):
+        """
+        The DIF differences of the last dif_test() (focal minus reference, purified; with split='score' or
+        'person_location', high minus low) per item, with 95% intervals (difference +/- 1.96 SE). highlight: items
+        drawn in a second colour (e.g. a set suspected of local dependence). order: the items' places on the x
+        axis: None (data order), a list of items (that order), or a Series/dict item -> value (e.g. each item's
+        mean presentation position; a continuous axis). group: the focal group shown (default the first). The
+        shape is the diagnostic: e.g. a trend along presentation order (direct dependence on the previous item)
+        or a uniform shift of the highlighted items (a shared stimulus). Returns the figure.
+        """
+        import matplotlib.pyplot as plt
+
+        tab = getattr(self, "dif_table", None)
+        if tab is None:
+            raise ValueError("Run dif_test() first.")
+        tab = tab.copy()
+        if isinstance(tab.index, pd.MultiIndex):
+            tab.index = tab.index.get_level_values(-1)
+        if "Group" in tab.columns:
+            groups = list(dict.fromkeys(tab["Group"]))
+            g = groups[0] if group is None else group
+            if g not in groups:
+                raise ValueError(f"group {g!r} is not a focal group of the last dif_test(): {groups}.")
+            tab = tab[tab["Group"] == g]
+        items = [i for i in self.responses.columns if i in tab.index]
+        if order is None:
+            x = {i: k for k, i in enumerate(items, 1)}
+        elif isinstance(order, (pd.Series, dict)):
+            x = {i: float(v) for i, v in dict(order).items() if i in tab.index}
+        else:
+            x = {i: k for k, i in enumerate([i for i in order if i in tab.index], 1)}
+        hl = set(self._as_list(highlight)) if highlight is not None else set()
+        fig, ax = plt.subplots(figsize=figsize or (7, 3.8))
+        ax.axhline(0, color="darkred", lw=1)
+        for flag, colour, label in ((False, "C0", "Other items"), (True, "C1", "Highlighted")):
+            sel = [i for i in x if (i in hl) == flag]
+            if not sel:
+                continue
+            xs = np.array([x[i] for i in sel])
+            d = tab.loc[sel, "Difference"].to_numpy(float)
+            se = tab.loc[sel, "SE"].to_numpy(float)
+            ax.errorbar(xs, d, yerr=1.96 * se, fmt="o", color=colour, ecolor=colour, elinewidth=0.8, capsize=2,
+                        label=label if hl else None, zorder=3)
+        if order is None or not isinstance(order, (pd.Series, dict)):
+            ax.set_xticks(list(x.values()))
+            ax.set_xticklabels(list(x), rotation=90, fontsize=8)
+        ax.set_ylabel("Difference (logits)")
+        ax.grid(True, color="0.9")
+        if hl:
+            ax.legend(frameon=False, fontsize=8)
+        if title:
+            ax.set_title(title)
+        fig.tight_layout()
+        if filename:
+            fig.savefig(filename, dpi=dpi)
+        return fig
+
+    # --------------------------------------------------------------- expected mean measures: E[theta-hat | x = k]
+    @staticmethod
+    def _cell_cumulants(theta, thr_list):
+        """Expected score and its 2nd-4th cumulants over cells with these uncentred thresholds, at each theta."""
+        theta = np.atleast_1d(np.asarray(theta, float))
+        E = np.zeros(len(theta)); I = np.zeros(len(theta)); J = np.zeros(len(theta)); K4 = np.zeros(len(theta))
+        for d in thr_list:
+            P = Rasch._pcm_category_probs(theta, d)
+            k = np.arange(P.shape[1])
+            m = P @ k
+            c = k[None, :] - m[:, None]
+            m2 = (P * c ** 2).sum(1)
+            E += m; I += m2; J += (P * c ** 3).sum(1); K4 += (P * c ** 4).sum(1) - 3 * m2 ** 2
+        return E, I, J, K4
+
+    def _score_table(self, thr_list, wle=True, ext_score_adjustment=0.5, tolerance=0.00001, max_iters=100):
+        """Person estimate for each total score 0..max on cells with these thresholds, as person_estimates() makes
+        them: Warm's WLE (wle=True, every score) or ML with extreme scores adjusted by ext_score_adjustment."""
+        top = int(sum(len(d) for d in thr_list))
+        r = np.arange(top + 1, dtype=float)
+        adj = np.clip(r, ext_score_adjustment, top - ext_score_adjustment)
+        mean_loc = float(np.mean(np.concatenate([np.asarray(d, float) for d in thr_list])))
+        est = np.log(adj) - np.log(top - adj) + mean_loc
+        for _ in range(max_iters):
+            E, I, _, _ = self._cell_cumulants(est, thr_list)
+            step = np.clip((adj - E) / I, -1.0, 1.0)
+            est = est + step
+            if np.max(np.abs(step)) < tolerance:
+                break
+        if not wle:
+            return est
+        mom = lambda t, rows: self._cell_cumulants(t, thr_list)  # noqa: E731
+        return np.asarray(self._solve_wle(list(r), list(est), mom, tolerance, max_iters), float)
+
+    def _expected_category_means(self, X, thr_cells, theta):
+        """For each cell (column of X, thresholds thr_cells), the expected sum of the person estimates over the
+        persons responding in each category, and the expected number of them, conditional on the persons' totals:
+        num[k] = sum_n theta_n P(x_n = k | r_n), den[k] = sum_n P(x_n = k | r_n), with the exact conditional
+        probabilities (no person locations: theta_n is fixed by the total). The expected mean measure num[k] /
+        den[k] is what the observed mean should be under the model, given the scores, including the response's own
+        pull on the estimate. Persons whose total fixes their responses count with their observed category."""
+        from raschpy import _esf
+
+        X = np.asarray(X, float)
+        mom = _esf.conditional_moments(X, thr_cells, probs=True)
+        P = mom["P"].copy()
+        obs = ~np.isnan(X)
+        fixed = obs & np.isnan(P[:, :, 0])
+        nn, cc = np.nonzero(fixed)
+        P[nn, cc, :] = 0.0
+        P[nn, cc, X[nn, cc].astype(int)] = 1.0
+        P = np.where(obs[:, :, None], np.nan_to_num(P), 0.0)
+        th = np.where(np.isfinite(theta), theta, 0.0)
+        w = np.isfinite(theta).astype(float)
+        nums, dens = [], []
+        for c, d in enumerate(thr_cells):
+            K1 = len(d) + 1
+            Pc = P[:, c, :K1] * w[:, None]
+            nums.append((th[:, None] * Pc).sum(0))
+            dens.append(Pc.sum(0))
+        return nums, dens
+
+    @staticmethod
+    def _category_increases(x, theta, expected, pid, dp):
+        """Per threshold k (between categories k-1 and k): the observed increase in mean measure (mean location of
+        the persons responding in k minus that in k-1), its standard error clustered by person (a sandwich over
+        the observations' influences, summed per person; the two-sample SE when each person contributes once), the
+        expected increase (the same difference of the expected mean measures, E[estimate | category], which allow
+        for the response's own pull on the estimate) and their ratio (about 1 when the categories discriminate as
+        the model says, near 0 when they do not)."""
+        out = {}
+        for k in range(1, len(expected)):
+            a, b = x == k - 1, x == k
+            row = {"Observed increase": np.nan, "Observed increase SE": np.nan,
+                   "Expected increase": expected[k] - expected[k - 1], "Increase ratio": np.nan}
+            if a.any() and b.any():
+                ma, mb = theta[a].mean(), theta[b].mean()
+                row["Observed increase"] = mb - ma
+                u = np.zeros(len(x))
+                u[b] = (theta[b] - mb) / b.sum()
+                u[a] = -(theta[a] - ma) / a.sum()
+                per = pd.Series(u).groupby(np.asarray(pid)).sum().to_numpy()
+                G = len(per)
+                if G > 1:
+                    row["Observed increase SE"] = float(np.sqrt(G / (G - 1) * (per ** 2).sum()))
+                if np.isfinite(row["Expected increase"]) and row["Expected increase"] != 0:
+                    row["Increase ratio"] = row["Observed increase"] / row["Expected increase"]
+            out[k] = row
+        return pd.DataFrame.from_dict(out, orient="index").round(dp)
+
+    def _category_parts(self):
+        """{item: (scores, person locations, expected mean measures per category, person ids, expected-mean
+        numerators, denominators)} over the responses, at the current person estimates (computed if missing); the
+        expected mean measures are exact (_expected_category_means)."""
+        if getattr(self, "persons", None) is None:
+            self.person_estimates()
+        thr = self._uncentred_item_thresholds()
+        resp = self.responses
+        names = list(resp.columns)
+        theta_all = self.persons.reindex(resp.index).to_numpy(float)
+        X = resp.to_numpy(float)
+        nums, dens = self._expected_category_means(X, [thr[c] for c in names], theta_all)
+        parts = {}
+        for j, item in enumerate(names):
+            x = X[:, j]
+            ok = ~np.isnan(x) & np.isfinite(theta_all)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                expd = np.where(dens[j] > 0, nums[j] / dens[j], np.nan)
+            parts[item] = (x[ok], theta_all[ok], expd, resp.index[ok], nums[j], dens[j])
+        return parts
+
+    @staticmethod
+    def _pool_parts(parts):
+        """Pool items' parts: observations concatenated, expected mean measures from the summed numerators and
+        denominators."""
+        num = np.sum([p[4] for p in parts], axis=0)
+        den = np.sum([p[5] for p in parts], axis=0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            expd = np.where(den > 0, num / den, np.nan)
+        return (np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts]), expd,
+                np.concatenate([np.asarray(p[3]) for p in parts]))
+
+    @staticmethod
+    def _category_measure_table(x, theta, expected, dp):
+        """Observed and expected mean measures per category: observed = mean of the persons' estimates over the
+        observations in the category; expected = E[estimate | category] under the model at the persons'
+        estimates (_expected_category_means). Disordered: an observed mean not above that of the nearest lower
+        category with observations."""
+        K1 = len(expected)
+        obs = np.full(K1, np.nan)
+        for k in range(K1):
+            sel = x == k
+            if sel.any():
+                obs[k] = theta[sel].mean()
+        flag = np.zeros(K1, bool)
+        prev = np.nan
+        for k in range(K1):
+            if np.isnan(obs[k]):
+                continue
+            if not np.isnan(prev) and obs[k] <= prev:
+                flag[k] = True
+            prev = obs[k]
+        return pd.DataFrame({"Observed mean measure": obs.round(dp), "Expected mean measure": np.round(expected, dp),
+                             "Mean measure disordered": flag}, index=pd.Index(range(K1), name="Category"))
+
+    @staticmethod
+    def _pcm_category_probs(theta, thr):
+        lp = np.c_[np.zeros(len(theta)), np.cumsum(theta[:, None] - np.asarray(thr, float)[None, :], 1)]
+        p = np.exp(lp - lp.max(1, keepdims=True))
+        return p / p.sum(1, keepdims=True)
+
+    def category_measures_df(self, by=None, dp=3, filename=None, file_format="csv"):
+        """
+        The mean location of the persons who responded in each category (observed mean measure), with the mean
+        the model predicts for the same persons (expected mean measure, sum theta P_k / sum P_k at the person
+        estimates). The observed means should rise with the category; Mean measure disordered marks a category
+        whose users are not on average more able than those of the nearest lower category used. The observed
+        means depend on the sample's ability distribution, so they are read against the expected ones. Category
+        counts are in category_counts_df(). by: 'item' (one block per item; PCM's default) or 'all' (pooled over
+        items; RSM's default, and for PCM when every item has the same maximum score). Not for SLM.
+
+        Sets and returns self.category_measures (rows (item, category), or category for 'all').
+        """
+        if self.model == "SLM":
+            raise ValueError("category_measures_df() is for polytomous models.")
+        by = by or ("item" if self.model == "PCM" else "all")
+        if by not in ("item", "all"):
+            raise ValueError("by must be 'item' or 'all'.")
+        if "_pre_fit_attrs" not in vars(self):
+            self.calibrate()
+        if getattr(self, "persons", None) is None:
+            self.person_estimates()
+        thr = self._uncentred_item_thresholds()
+        if by == "all" and len({len(t) for t in thr.values()}) > 1:
+            raise ValueError("by='all' needs every item to have the same maximum score.")
+        parts = self._category_parts()
+        if by == "all":
+            x, th, expd, _ = self._pool_parts(list(parts.values()))
+            table = self._category_measure_table(x, th, expd, dp)
+        else:
+            table = pd.concat({item: self._category_measure_table(p[0], p[1], p[2], dp) for item, p in parts.items()},
+                              names=["Item", "Category"])
+        self.category_measures = table
+        _save_table(table, filename, file_format)
+        return table
 
     def std_residuals_hist(
         self,
@@ -4442,6 +5044,44 @@ class Rasch:
         )
         tab["p (BH)"] = self._bh_correction(tab["p"].fillna(1.0)).where(tab["p"].notna())
         return tab
+
+    @staticmethod
+    def _conditional_infit(X, thresholds, prepared=None):
+        """Each person's (row's) infit mean square from residuals conditional on their total over the items they
+        responded to: sum (x - E[x|r])^2 / sum Var(x|r), with the exact conditional moments (no person locations,
+        so no shrinkage from fitting them). NaN where the total fixes every response (extreme totals, one
+        response)."""
+        from raschpy import _esf
+
+        mom = _esf.conditional_moments(X, thresholds, prepared=prepared) if prepared is not None else \
+            _esf.conditional_moments(X, thresholds)
+        V = np.where(mom["V"] > COND_VAR_ZERO, mom["V"], np.nan)
+        R2 = np.where(np.isnan(V) | np.isnan(X), np.nan, (X - mom["E"]) ** 2)
+        num, den = np.nansum(R2, 1), np.nansum(V, 1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return np.where(den > 0, num / den, np.nan)
+
+    def _realistic_sem(self, csem):
+        """Wright's (1996) realistic standard error, model SE x sqrt(person infit), with the infit conditional on
+        each person's total (so it is not biased below 1 when the data fit); persons whose total fixes their
+        responses keep the model SE."""
+        names = list(self.item_names)
+        X = np.array(self.responses.loc[:, names], dtype=np.float64)
+        cinf = pd.Series(self._conditional_infit(X, self._cml_threshold_list(names)), index=self.responses.index)
+        self.person_infit_conditional = cinf.rename("Conditional infit MS")
+        return csem * np.sqrt(cinf.reindex(csem.index).fillna(1.0))
+
+    def _set_person_separation(self, rsem, csem):
+        """Person separation, strata and reliability (Wright & Masters, 1982; Wright, 1996): G = sqrt(var - RMSE^2)
+        / RMSE, RMSE = sqrt(mean SE^2), reliability G^2 / (1 + G^2); the main figures from the realistic SEs
+        (conditional), the _model figures from the model SEs."""
+        v = np.var(self.persons)
+        for suffix, se in (("", rsem), ("_model", csem)):
+            mse = float((se**2).mean())
+            g = max(0.0, v - mse) ** 0.5 / mse**0.5
+            setattr(self, f"psi{suffix}", g)
+            setattr(self, f"person_strata{suffix}", (4 * g + 1) / 3)
+            setattr(self, f"person_reliability{suffix}", g**2 / (1 + g**2))
 
     def _apply_conditional_fit(
         self, samples=1000, seed=None, bootstrap_samples=None, q1_groups=None,
