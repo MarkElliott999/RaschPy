@@ -7,9 +7,11 @@ In this folder, there are the following examples:
 - Worked examples for cross-cutting functionality that applies across several models,
   each in its own subfolder: Differential Item Functioning ("DIF testing" - DIF testing
   for SLM/RSM/PCM), anchor calibration ("Anchor calibration" - item-bank anchoring for
-  SLM/RSM/PCM, and rater anchoring for MFRM), and model selection ("Model selection" -
+  SLM/RSM/PCM, and rater anchoring for MFRM), model selection ("Model selection" -
   RSM vs PCM, MFRM rater-parameterisation selection, and the MFRM "mixed" per-rater
-  model)
+  model), and data editing ("Data editing" - dropping items, persons and raters,
+  deleting responses, reverse scoring, rescoring, collapsing categories, combining items,
+  resolving DIF and undoing edits, for SLM, PCM, RSM and MFRM)
 - Worked examples of the standalone simulation functionality (SLM_Sim, PCM_Sim,
   RSM_Sim, and all five MFRM_Sim rater parameterisations), in the "Simulations"
   subfolder
@@ -28,7 +30,10 @@ the calibration against the known generating parameters. Data files are saved
 alongside the notebook, and a folder of output files contains the .csv files of
 statistical output and .png files of graphical output.
 
-The cross-cutting notebooks (DIF testing, Anchor calibration, Model selection) follow
+The PCM notebook also covers grouped rating scales (items in a group sharing one threshold
+pattern), and each model notebook ends by saving the analysis to a .rpyz file.
+
+The cross-cutting notebooks (DIF testing, Anchor calibration, Model selection, Data editing) follow
 the same style but are organised by topic rather than by model, since each topic
 applies identically across several model classes.
 
