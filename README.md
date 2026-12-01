@@ -738,15 +738,9 @@ pcm.undo_drop_items('Item_7')                         # anything deleted can be 
 pcm.undo_edits('all')                                 # or every edit undone
 ```
 
-### Local dependence within item sets
-
-`superitem_test()` tests sets of items defined in advance, such as items sharing a stimulus, against the Rasch model itself: under local independence the sum of a set's scores is exactly a partial credit item, whose thresholds follow from the items' estimates. Dependence compresses the thresholds of the summed item; the slope of its estimated on its theoretical thresholds is tested by parametric bootstrap, with sandwich intervals. Small dependence spread over many pairs of items, which no single pair shows, adds up in the sum.
+### DIF by ability group
 
 ```python
-pcm.superitem_test({'Passage_1': ['Item_1', 'Item_2', 'Item_3'], 'Passage_2': ['Item_4', 'Item_5', 'Item_6']})
-print(pcm.superitem_table)       # slope and range ratio, intervals, p-values, Flagged
-pcm.superitem_plot()
-
 pcm.dif_test(split='score', split_prop=1/3)          # DIF between the top and bottom thirds
 pcm.dif_difference_plot(highlight=['Item_1', 'Item_2', 'Item_3'])   # its shape shows the kind of dependence
 ```
