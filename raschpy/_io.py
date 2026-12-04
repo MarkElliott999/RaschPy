@@ -333,6 +333,8 @@ class _Reader:
         o = cls.__new__(cls)
         self._objs[v["id"]] = o
         o.__dict__.update(self.dec(v["state"]))
+        if "threshold_dif_table" in o.__dict__:  # saved before v2.1.0's rename to dcf_table
+            o.__dict__.setdefault("dcf_table", o.__dict__.pop("threshold_dif_table"))
         return o
 
     def _col(self, c):

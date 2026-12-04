@@ -288,11 +288,9 @@ class MFRM(Rasch):
             if not hasattr(self, diff_attr):
                 if model == "mixed":
                     raise AttributeError(
-                        "No anchor_facet_effects_mixed yet -- 'mixed' has "
-                        "no calibrate_anchor() of its own (it's always "
-                        f"derived by restricting a 'matrix' fit per {self.facet_label_eg}). "
-                        "Run self.per_rater_model_selection(anchors=...) "
-                        "first."
+                        "No anchored 'mixed' fit yet. Run "
+                        "self.calibrate(model='mixed', rater_models=..., anchors=...) "
+                        "or self.per_rater_model_selection(anchors=...) first."
                     )
                 raise AttributeError(
                     f"Anchor calibration required. "
@@ -304,10 +302,9 @@ class MFRM(Rasch):
             if not hasattr(self, f"facet_effects_{model}"):
                 if model == "mixed":
                     raise AttributeError(
-                        "No facet_effects_mixed yet -- 'mixed' has no "
-                        "calibration of its own (it's always derived by "
-                        f"restricting a 'matrix' fit per {self.facet_label_eg}). Run "
-                        "self.per_rater_model_selection() first."
+                        "No 'mixed' fit yet. Run "
+                        "self.calibrate(model='mixed', rater_models=...) "
+                        "or self.per_rater_model_selection() first."
                     )
                 self.calibrate(model=model)
         if anchor:
@@ -1100,23 +1097,29 @@ class MFRM(Rasch):
 
     def undo_drop_facet_elements(self, which, new_object=False, name=None):
         """
-        Bring back facet elements removed by drop_facet_elements() or by the constructor's drop_facet_elements
-        argument (a name or a list), keeping the other edits. Facet elements with no responses cannot be brought
-        back. Rebuilds from original_data (needs keep_original_data=True); new_object and name as in
-        drop_facet_elements(). Aliased as undo_drop_{facet_plural}() (e.g. undo_drop_raters()).
+        Bring back facet elements removed by drop_facet_elements() or by the constructor's drop_facet_elements argument
+        (a name or a list), keeping the other edits. Facet elements with no responses cannot be brought back. Aliased as
+        undo_drop_{facet_plural}() (e.g. undo_drop_raters()).
+
+        The object is rebuilt from original_data with all the other edits re-applied, so it needs
+        keep_original_data=True. new_object=False (default): the object itself is rebuilt; if it was calibrated, its
+        calibration and all results are cleared, with one UserWarning. new_object=True, on a calibrated object: the
+        edited data go to a new object of the same class, stored in self.derived under name (default
+        'undo_drop_facet_elements_1', 'undo_drop_facet_elements_2', ...) with .parent, .derived_name and .derivation
+        (the list of edits made to it), and returned; this object and its results are unchanged. On an object not yet
+        calibrated there is nothing to keep, so new_object=True edits it in place: further edits to a new object
+        accumulate in it until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """
         return self._undo_from(("drop_facet_elements", "names"), self._as_list(which), "undo_drop_facet_elements",
                                new_object, name, self.facets_label, init_drop_ok=True)
 
-    def rename_facet_element(self, old, new):
+    def rename_facet_element(self, old, new, new_object=False, name=None):
         """
-        Rename a single facet_element in the responses.
-
-        Validates the rename (no duplicates, no self-rename, must be a string)
-        and updates self.facet_names. Prints a message rather than raising if
-        validation fails.
+        Rename a single facet element, in place, as Rasch.rename_item(): every table and attribute, including the
+        calibration and any results, uses the new name. Validates the rename (no duplicates, no self-rename, must be
+        a string), with a UserWarning rather than an error if it fails.
 
         Parameters
         ----------
@@ -1132,12 +1135,14 @@ class MFRM(Rasch):
                 UserWarning,
                 stacklevel=2,
             )
-        elif new in self.facet_names:
+            return
+        if new in self.facet_names:
             warnings.warn(
                 f"New {self.facet_label_eg} name is a duplicate of an existing {self.facet_label} name.",
                 UserWarning,
                 stacklevel=2,
             )
+            return
         if old not in self.facet_names:
             warnings.warn(
                 f"Old {self.facet_label_eg} name {old!r} not found in data.",
@@ -1151,14 +1156,15 @@ class MFRM(Rasch):
                 stacklevel=2,
             )
         else:
-            self._edit(dict(method="rename_facet_element", kind="rename_facet_elements", mapping={old: new}))
+            return self._rename(dict(method="rename_facet_element", kind="rename_facet_elements", mapping={old: new}),
+                                new_object, name)
 
-    def rename_facet_elements_all(self, new_names):
+    def rename_facet_elements_all(self, new_names, new_object=False, name=None):
         """
         Rename all facet_elements at once.
 
-        Validates the new name list (correct length, no duplicates, all strings)
-        and rebuilds the responses with the new facet_element index labels.
+        Validates the new name list (correct length, no duplicates, all strings) and renames in place, as
+        rename_facet_element().
 
         Parameters
         ----------
@@ -1186,8 +1192,8 @@ class MFRM(Rasch):
                 stacklevel=2,
             )
         else:
-            self._edit(dict(method="rename_facet_elements_all", kind="rename_facet_elements",
-                            mapping=dict(zip(self.facet_names, new_names))))
+            return self._rename(dict(method="rename_facet_elements_all", kind="rename_facet_elements",
+                                     mapping=dict(zip(self.facet_names, new_names))), new_object, name)
 
     # ------------------------------------------------------------------
     # Scalar probability functions (used in plots)
@@ -4860,9 +4866,36 @@ class MFRM(Rasch):
                 stacklevel=stacklevel,
             )
 
+    def rescore(self, mapping=None, new_object=False, name=None):
+        """
+        Rescore every item with one mapping {old score: new score} (MFRM has one rating scale for all items, so
+        there is no items= or groups=, and no per-item {item: {old: new}} form).
+        The mapping must cover every score from each item's lowest observed score to the maximum score, keep their
+        order and give new scores 0, 1, 2, ... with no gaps; the maximum score updates automatically. The mappings
+        are listed in rescored_items. new_object and name as Rasch.rescore().
+
+        Returns the object edited (self, or the new object).
+        """
+        if isinstance(mapping, dict) and any(isinstance(v, dict) for v in mapping.values()):
+            raise ValueError(
+                "rescore(): MFRM has one rating scale for all items, so give one mapping {old score: new score}, "
+                "applied to every item (use PCM for per-item mappings)."
+            )
+        return Rasch.rescore(self, mapping=mapping, new_object=new_object, name=name)
+
+    def collapse_categories(self, categories=None, new_object=False, name=None):
+        """
+        Merge adjacent score categories of every item (MFRM has one rating scale, so there is no items= or
+        groups=): categories a tuple of adjacent scores, e.g. (1, 2), or a list of such tuples; each tuple becomes its
+        lowest score and the scores above are renumbered. new_object and name as Rasch.rescore().
+
+        Returns the object edited (self, or the new object).
+        """
+        return Rasch.collapse_categories(self, categories=categories, new_object=new_object, name=name)
+
     def _warn_outer_unused(self, cat_counts, estimation=None):
-        """RSM's empty-category warning for unused bottom or top score categories when no middle one is empty (the
-        pooled CPAT threshold estimator, which gives the warning otherwise, is then not run)."""
+        """RSM's empty-category warning for unused score categories (bottom, middle or top) in a 'cp-full-rcl' or
+        'cpat-rcl' fit, whose thin-width ridge sets the widths next to them."""
         from types import SimpleNamespace
         from raschpy.rsm import RSM
 
@@ -4975,18 +5008,18 @@ class MFRM(Rasch):
         X = self.responses.to_numpy(dtype=np.float64).reshape(R, -1, I)
         counts = _rcl.pattern_counts(X, K)
         cat_counts = _rcl.category_counts(X, K)
-        split = _rcl.empty_widths(cat_counts, K)
-        if not split and not self._resample:
+        # an empty score category: the widths next to it are set by the thin-width ridge, with every comparison kept
+        # (v2.1.0; previously RSM's empty-category rule, see RSM._calibrate_rcl)
+        split = []
+        # widths next to an empty middle category: the empty-category warning only (as when they were split out)
+        near_empty = {j for j in _rcl.empty_categories(cat_counts) if 0 < j < K}
+        if not self._resample:
             self._warn_outer_unused(cat_counts)
-        full_arg = (
-            dict(X=X, empty=_rcl.empty_categories(cat_counts))
-            if full_patterns
-            else None
-        )
+        full_arg = dict(X=X, empty=[]) if full_patterns else None
         rho = _rcl.width_ridges(counts[1], counts[2], K, exclude=split)
         totals = (counts[1] + counts[2]).sum(axis=(0, 2, 3))
         self._warn_no_information(
-            [k + 1 for k in range(K - 1) if totals[k] == 0 and k not in split],
+            [k + 1 for k in range(K - 1) if totals[k] == 0 and not near_empty & {k, k + 1, k + 2}],
             stacklevel=5,
         )
         items_idx = self.responses.columns
@@ -5411,7 +5444,7 @@ class MFRM(Rasch):
             if own and not callable(getattr(self, name)):
                 delattr(self, name)
         if getattr(self, "dif_model", None) == model:
-            for name in [n for n in vars(self) if n.startswith("dif_")] + ["threshold_dif_table", "df_omnibus_table"]:
+            for name in [n for n in vars(self) if n.startswith("dif_")] + ["dcf_table", "df_omnibus_table"]:
                 self.__dict__.pop(name, None)
         if getattr(self, "drf_model", None) == model:
             for name in [n for n in vars(self) if n.startswith("drf_")]:
@@ -5690,19 +5723,19 @@ class MFRM(Rasch):
             ctx["c_item"] = min(1.0, 0.548 * I ** (-0.2 * np.log10(max(rows * K, 1)))) / (R * K)
             ctx["c_thr"] = (0.03 if threshold_constant is None else float(threshold_constant)) / R
             ctx["facet_constant"] = 0.1
-            ctx["empty"] = _rcl.empty_categories(_rcl.category_counts(X3, K))
-            split = ctx["split"] = _rcl.empty_widths(_rcl.category_counts(X3, K), K)
+            # an empty score category: the thin-width ridge, every comparison kept (as a single representation's fit)
+            ctx["empty"] = []
+            split = ctx["split"] = []
             rho = np.asarray(_rcl.width_ridges(counts[1], counts[2], K, exclude=split), float)
             ctx["Qw"] = _rcl.width_penalty_matrix(rho) if np.any(rho) else np.zeros((K - 1, K - 1))
         else:
             cc = _rcl.category_counts(X3, K)
             thr_constant = 0.03 if threshold_constant is None else float(threshold_constant)
             counts = _rcl.pattern_counts(X3, K)
-            empty = _rcl.empty_categories(cc)
-            ctx["empty"] = empty
-            # the widths next to an empty middle category: their patterns are dropped and the widths fixed at
-            # the values from RSM's CPAT threshold estimator on the pooled responses (_shipped_widths), as in a single representation's fit
-            split = ctx["split"] = _rcl.empty_widths(cc, K)
+            # an empty score category: the widths next to it are set by the thin-width ridge, every comparison kept,
+            # as in a single representation's fit
+            empty = ctx["empty"] = []
+            split = ctx["split"] = []
             ctx["D"], ctx["t"], ctx["u"] = _rcl.full_comparisons(
                 X3, K, 0.0, thr_constant / R, 0.0, drop_widths=split, empty=empty
             )
@@ -5977,7 +6010,7 @@ class MFRM(Rasch):
             Vp = Binv if posterior else Binv @ meat @ Binv
             return Vb @ Vp @ Vb.T, Vb @ _rcl.null_directions(bread)
         J, b = design.grid_jacobian(theta), design.grid(theta)
-        # coordinates held fixed (widths set by the empty-category rule) have no sampling variance here
+        # coordinates held fixed have no sampling variance here
         free = np.ones(len(theta), bool)
         free[list(fit.get("fixed", []))] = False
         ix = np.ix_(free, free)
@@ -6109,8 +6142,8 @@ class MFRM(Rasch):
     def _apply_no_data_mixed(self, fit, q0, Jq, Jw, se, w_se):
         """std_errors(model='mixed', no_data_se=) for the estimates the data do not inform, as for a single
         representation (_apply_no_data_se): the shared thresholds and widths next to an unused score category
-        (set by the empty-category rule under 'cp-full-rcl' / 'cpat-rcl': NaN; by the width ridge under 'cml':
-        the posterior SE or NaN), and each facet element's effects with no data under its representation
+        (set by the thin-width ridge under 'cp-full-rcl' / 'cpat-rcl' and by the width ridge under 'cml': the
+        posterior SE or NaN), and each facet element's effects with no data under its representation
         (_no_data_cells: a facet element x item cell with no responses for the item effects, its thresholds next
         to a score category it never used for the threshold effects; the posterior SE or NaN). se is the flat
         vector of _mixed_std_errors (items, thresholds, matrix-layout effects, native parameters, global effects) and
@@ -6151,13 +6184,20 @@ class MFRM(Rasch):
             if empty:
                 widths = sorted({k for j in empty for k in (j - 1, j, j + 1) if 1 <= k <= K - 1})
                 thresholds = sorted({k for j in empty for k in (j, j + 1)})
-                if len(widths) == K - 1:
+                rcl = fit["estimation"] in ("cp-full-rcl", "cpat-rcl")
+                if not rcl and len(widths) == K - 1:
                     thresholds = list(range(1, K + 1))
                 shared = dict(widths=widths, thresholds=thresholds)
+                if rcl:
+                    # set by the thin-width ridge, as in a single representation's fit: the posterior SE or NaN
+                    shared["kind"] = "ridge"
+                    p, pw = posterior() if opt == "posterior" else (np.full(len(se), np.nan), np.full(K - 1, np.nan))
+                else:
+                    p, pw = np.full(len(se), np.nan), np.full(K - 1, np.nan)
                 for k in thresholds:
-                    se[I + k - 1] = np.nan
+                    se[I + k - 1] = p[I + k - 1]
                 for k in widths:
-                    w_se[k - 1] = np.nan
+                    w_se[k - 1] = pw[k - 1]
         # each facet element's effects with no data, under its representation
         item_any, thr_any = self._no_data_cells("matrix")
         mask = np.zeros(len(se), bool)
@@ -7944,9 +7984,11 @@ class MFRM(Rasch):
                 seed=seed,
             )
 
-        # 'mixed' has no calibrate()/calibrate_anchor() of its own — each rater's
-        # facet_effect is a marginal projection of the matrix calibration,
-        # restricted to that rater's individually assigned model. Bootstrap it by
+        # A joint fit from calibrate(model='mixed') is refitted as it is on each
+        # resample (below). Without one ('mixed' from per_rater_model_selection
+        # with estimation='pair-cpat'), each rater's facet_effect is a marginal
+        # projection of the matrix calibration, restricted to that rater's
+        # individually assigned model. Bootstrap that by
         # recalibrating 'matrix' on the resample (anchored, if anchors is given),
         # then re-applying the ORIGINAL (non-resampled) per-rater model
         # assignment, so bootstrap variance reflects resampling only, not
@@ -8175,13 +8217,18 @@ class MFRM(Rasch):
         return item_free, thr_free
 
     def _apply_no_data_shared(self, model, prefix, interval):
-        """The shared thresholds and category widths set by the empty-category rule (every sub-model): for a score
+        """The shared thresholds and category widths the data do not inform (every sub-model): for a middle score
         category j that no response used, thresholds j and j+1 and widths j-1, j, j+1 (width k between thresholds
-        k and k+1). Their SEs (and intervals) are set to NaN under either no_data_se option, as no likelihood is
-        behind them; when every width is set by the rule, so is every threshold. Returns dict(widths=[...],
-        thresholds=[...]), empty if none."""
+        k and k+1). Under 'cp-full-rcl' / 'cpat-rcl' the thin-width ridge sets them, as in RSM: their SEs are the
+        spread the ridge allows (the inverse penalised information, no_data_se='posterior') or NaN ('nan'), and
+        the return value has kind='ridge'. Under 'pair-cpat' RSM's empty-category rule sets them, outside any
+        likelihood: NaN under either option, and when every width is set so is every threshold. Intervals are
+        estimate +/- z * SE. Returns dict(widths=[...], thresholds=[...][, kind]), empty if none."""
+        from raschpy import _rcl
+
         K = self.max_score
-        if getattr(self, f"estimation_{model}", None) == "cml":
+        est = getattr(self, f"estimation_{model}", None)
+        if est == "cml":
             return self._apply_no_data_shared_cml(model, prefix, interval)
         x = self.responses.to_numpy(dtype=np.float64)
         counts = np.array([(x == j).sum() for j in range(K + 1)])
@@ -8190,27 +8237,73 @@ class MFRM(Rasch):
             return {}
         widths = sorted({k for j in empty for k in (j - 1, j, j + 1) if 1 <= k <= K - 1})
         thresholds = sorted({k for j in empty for k in (j, j + 1)})
-        if len(widths) == K - 1:
+        rcl = est in ("cp-full-rcl", "cpat-rcl")
+        if not rcl and len(widths) == K - 1:
             thresholds = list(range(1, K + 1))  # every width set by the rule: so is the whole threshold set
+        post_w = post_t = None
+        if rcl and getattr(self, "_no_data_se_opt", "posterior") == "posterior":
+            Vw = self._rcl_width_posterior(model)
+            if Vw is not None:
+                T = _rcl.threshold_basis(K)
+                post_w = np.sqrt(np.clip(np.diag(Vw), 0, None))
+                post_t = np.sqrt(np.clip(np.diag(T @ Vw @ T.T), 0, None))
+        z = self._se_quantile(interval) if interval else None
+        thr = np.asarray(self._thresholds_for(model, anchor=bool(prefix)), dtype=float)
         ts = getattr(self, f"{prefix}threshold_se_{model}", None)
         if ts is not None:
             ts = np.array(ts, dtype=float)
-            ts[[k - 1 for k in thresholds]] = np.nan
+            for k in thresholds:
+                ts[k - 1] = post_t[k - 1] if post_t is not None else np.nan
             setattr(self, f"{prefix}threshold_se_{model}", ts)
-        for bound in ("low", "high"):
-            v = getattr(self, f"{prefix}threshold_{bound}_{model}", None)
-            if v is not None:
-                v = np.array(v, dtype=float)
-                v[[k - 1 for k in thresholds]] = np.nan
-                setattr(self, f"{prefix}threshold_{bound}_{model}", v)
-        for name in ("se", "low", "high"):
-            v = getattr(self, f"{prefix}cat_width_{name}_{model}", None)
-            if isinstance(v, dict):
-                v = dict(v)
-                for k in widths:
-                    v[k] = np.nan
-                setattr(self, f"{prefix}cat_width_{name}_{model}", v)
-        return dict(widths=widths, thresholds=thresholds)
+            for bound, sign in (("low", -1), ("high", 1)):
+                v = getattr(self, f"{prefix}threshold_{bound}_{model}", None)
+                if v is not None:
+                    v = np.array(v, dtype=float)
+                    for k in thresholds:
+                        v[k - 1] = thr[k - 1] + sign * z * ts[k - 1] if z is not None else np.nan
+                    setattr(self, f"{prefix}threshold_{bound}_{model}", v)
+        wv = np.diff(thr)
+        ws = getattr(self, f"{prefix}cat_width_se_{model}", None)
+        if isinstance(ws, dict):
+            ws = dict(ws)
+            for k in widths:
+                ws[k] = float(post_w[k - 1]) if post_w is not None else np.nan
+            setattr(self, f"{prefix}cat_width_se_{model}", ws)
+            for name, sign in (("low", -1), ("high", 1)):
+                v = getattr(self, f"{prefix}cat_width_{name}_{model}", None)
+                if isinstance(v, dict):
+                    v = dict(v)
+                    for k in widths:
+                        v[k] = float(wv[k - 1] + sign * z * ws[k]) if z is not None else np.nan
+                    setattr(self, f"{prefix}cat_width_{name}_{model}", v)
+        out = dict(widths=widths, thresholds=thresholds)
+        if rcl:
+            out["kind"] = "ridge"
+        return out
+
+    def _rcl_width_posterior(self, model):
+        """(K-1, K-1) covariance of the shared category widths from the inverse negative penalised Hessian of the
+        model's 'cp-full-rcl' / 'cpat-rcl' fit (the spread the penalties allow), as RSM's; None without one."""
+        from raschpy import _rcl
+
+        fit = getattr(self, "_rcl_fits", {}).get(model)
+        if not fit:
+            return None
+        if fit.get("kind") == "cell":
+            cm, theta, info = fit["cm"], fit["theta"], fit["info"]
+            Vf, free = _rcl.cell_posterior(cm, theta, info)
+            _rcl.release_state(info)
+            full = np.zeros((cm.p, cm.p))
+            full[np.ix_(free, free)] = Vf
+            return full[cm.slices["tau"], cm.slices["tau"]]
+        if fit.get("kind") == "stretch":
+            sm, theta = fit["sm"], fit["theta"]
+            free = np.ones(sm.p, bool)
+            free[list(fit.get("fixed", []))] = False
+            full = np.zeros((sm.p, sm.p))
+            full[np.ix_(free, free)] = np.linalg.pinv(-sm.evaluate(theta)["H"][np.ix_(free, free)])
+            return full[sm.tau_cols, sm.tau_cols]
+        return None
 
     def _apply_no_data_shared_cml(self, model, prefix, interval):
         """estimation='cml': the shared category widths set by the unused-category width ridge, and the
@@ -8266,6 +8359,7 @@ class MFRM(Rasch):
         many = len(shared["thresholds"]) > 1
         if shared.get("kind") == "ridge":
             post = getattr(self, "_no_data_se_opt", "posterior") == "posterior"
+            cml = getattr(self, f"estimation_{model}", None) == "cml"
             warnings.warn(
                 f"model={model!r}: the data do not inform shared thresholds "
                 f"{', '.join(map(str, shared['thresholds']))} and category widths "
@@ -8278,8 +8372,8 @@ class MFRM(Rasch):
                     else "their SEs are NaN (no_data_se='nan'); no_data_se='posterior' gives the spread "
                     "the ridge allows"
                 )
-                + ". Next to an unused middle category the estimated width is negative whatever the "
-                "truth, so it is not evidence of disordered thresholds.",
+                + (". Next to an unused middle category the estimated width is negative whatever the "
+                   "truth, so it is not evidence of disordered thresholds." if cml else "."),
                 UserWarning,
                 stacklevel=4,
             )
@@ -8288,7 +8382,7 @@ class MFRM(Rasch):
             f"model={model!r}: the data do not inform shared thresholds "
             f"{', '.join(map(str, shared['thresholds']))} and category widths "
             f"{', '.join(map(str, shared['widths']))} (an empty score category; see no_data_parameters): their "
-            f"values are set by the empty-category rule, outside the likelihood, so "
+            f"values are set by the thin-width ridge, not the data, so "
             f"{'they have' if many else 'it has'} no standard error (NaN).",
             UserWarning,
             stacklevel=4,
@@ -9521,8 +9615,9 @@ class MFRM(Rasch):
             return
 
         stored_flag = getattr(self, f"_bootstrap_stored_{model}", False)
-        # 'mixed' has no calibrate_anchor() of its own -- everything is derived
-        # from an anchor-calibrated 'matrix' model, restricted per rater via
+        # A joint 'mixed' fit is handled above. Without one ('pair-cpat'
+        # selection), 'mixed' is derived from an anchor-calibrated 'matrix'
+        # model, restricted per rater via
         # self.anchor_rater_models (see std_errors()'s bootstrap loop for the
         # unanchored case).
         cal_model = "matrix" if model == "mixed" else model
@@ -11419,7 +11514,7 @@ class MFRM(Rasch):
             if k in ("warm_corr", "tolerance", "max_iters", "ext_score_adjustment")
         }
         if model == "mixed":
-            # 'mixed' has no calibrate() of its own -- guard here too rather than
+            # 'mixed' may not be fitted yet -- guard here too rather than
             # relying on every caller having already run _sync_mixed first (they
             # currently do, but this shouldn't be load-bearing).
             self._sync_mixed(
@@ -14072,7 +14167,7 @@ class MFRM(Rasch):
         df_omnibus_table : None
             Withheld (see above); kept so that existing code reading it does
             not fail.
-        threshold_dif_table : pandas.DataFrame
+        dcf_table : pandas.DataFrame
             DCF on category widths (thresholds[k+1] - thresholds[k]). One
             row per (category, focal group) pair: 'Group', 'Category',
             'Reference' / 'Focal', 'Difference', 'SE', 'z', 'p',
@@ -14606,7 +14701,7 @@ class MFRM(Rasch):
         )
         self.dif_excluded_groups = excluded_groups
         self.df_omnibus_table = None  # withheld; see the docstring
-        self.threshold_dif_table = pd.concat(all_threshold_rows, ignore_index=True)
+        self.dcf_table = pd.concat(all_threshold_rows, ignore_index=True)
         self.dif_reference = reference
         self.dif_covariate = covariate
         self.dif_reference_model = ref_model
@@ -15642,21 +15737,6 @@ class MFRM(Rasch):
             D, t, u = pieces[active_models[0]]["Dtu"]
             ll = {mod: _selection._ll(D, t, u, p["b"]) for mod, p in pieces.items()}
             pen = {mod: _selection.penalty(p["H"], p["J_raw"]) for mod, p in pieces.items()}  # AIC: uncorrected
-            if self._rcl_fits[active_models[0]]["split"]:
-                from raschpy import _rcl
-
-                X3 = self.responses.to_numpy(dtype=np.float64).reshape(R, -1, n_items)
-                cc = _rcl.category_counts(X3, int(m))
-                unused = [j for j in range(1, int(m)) if cc[j] == 0]
-                warnings.warn(
-                    f"model_selection(): score categor{'y' if len(unused) == 1 else 'ies'} "
-                    f"{', '.join(map(str, unused))} {'is' if len(unused) == 1 else 'are'} not used, so the "
-                    "category widths around them are fixed. Comparisons involving facet element threshold effects are then "
-                    "conservative and may miss differences (in simulations they rejected the simpler model in "
-                    "at most 1.2% of datasets at alpha = 0.05).",
-                    UserWarning,
-                    stacklevel=3,
-                )
         else:
             ll = pen = None
 
@@ -17101,7 +17181,7 @@ class MFRM(Rasch):
 
         # thresholds next to a score category no facet element used in either group: no data on them, so they are
         # left out of every facet element's fit and the threshold tests use the others (as the joint fits hold
-        # them by the empty-category rule or the width ridge)
+        # them by the thin-width ridge or the width ridge)
         pooled = sum(category_counts(m, n).sum(axis=0) for m in (ref_model, focal_model) for n in names)
         absent = (np.minimum(pooled[:-1], pooled[1:]) == 0)
         kept = np.flatnonzero(~absent)
@@ -19557,13 +19637,18 @@ class MFRM(Rasch):
         disordered marks a category whose recipients are not on average more able than those of the nearest lower
         category used. Two tables: pooled over all ratings (self.category_measures_{model}) and per facet element,
         e.g. rater (self.category_measures_{facets}_{model}, rows (facet element, category)): a rater whose higher
-        categories do not go to abler persons. by: which table is returned ('all' or 'facet_element'). Category
-        counts are in category_counts_df().
+        categories do not go to abler persons. Both tables also have the increases in mean measure from each category
+        to the next (Observed increase, its person-clustered SE, Expected increase, Increase ratio), the pooled ones as
+        in threshold_stats_df(). by: which table is returned ('all' or 'facet_element'). Category counts are in
+        category_counts_df().
         """
         if by not in ("all", "facet_element"):
             raise ValueError("by must be 'all' or 'facet_element'.")
         x, th, pid, fe, cell, nums, dens = self._mfrm_category_parts(model)
-        pooled = self._category_measure_table(x, th, self._expected_from(nums, dens, range(len(nums))), dp)
+        expd_all = self._expected_from(nums, dens, range(len(nums)))
+        # the pooled table carries the increases too (as threshold_stats_df's), so both tables have the same columns
+        pooled = self._category_measure_table(x, th, expd_all, dp).join(
+            self._category_increases(x, th, expd_all, pid, dp))
         blocks = {}
         I = self.no_of_items
         for r, name in enumerate(self.facet_names):

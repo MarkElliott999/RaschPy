@@ -248,3 +248,26 @@ def test_mfrm_drop_keeps_the_log_and_replays(tmp_path):
     assert "mfrm.drop_facet_elements(which=['Rater_2'])" in text
     assert list(ns["mfrm"].facet_names) == list(m.facet_names)
     pd.testing.assert_series_equal(ns["mfrm"].facet_effects_global, m.facet_effects_global)
+
+
+def test_dcf_table_rename_and_old_files(tmp_path):
+    """dif_test()'s DCF table is dcf_table; threshold_dif_table is a deprecated alias (FutureWarning), and a file
+    saved with the old attribute name loads into dcf_table."""
+    sim = S.PCM_Sim(6, 400, [3] * 6, seed=4)
+    exo = pd.DataFrame({"g": np.random.default_rng(1).choice(["a", "b"], 400)}, index=sim.responses.index)
+    m = rp.PCM(sim.responses, max_score_vector=[3] * 6, validate=False, exogenous=exo)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        m.calibrate()
+        m.dif_test("g")
+    assert isinstance(m.dcf_table, pd.DataFrame) and "threshold_dif_table" not in vars(m)
+    with pytest.warns(FutureWarning, match="use dcf_table"):
+        old = m.threshold_dif_table
+    pd.testing.assert_frame_equal(old, m.dcf_table)
+    # a file saved before the rename: the table stored under the old name
+    m.__dict__["threshold_dif_table"] = m.__dict__.pop("dcf_table")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        new = rp.load(m.save(tmp_path / "old_name"))
+    assert "threshold_dif_table" not in vars(new)
+    pd.testing.assert_frame_equal(new.dcf_table, old)

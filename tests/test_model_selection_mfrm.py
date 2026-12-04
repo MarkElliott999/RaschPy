@@ -214,8 +214,10 @@ def test_mfrm_selection_estimation_checks_and_warnings():
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")
         mw.model_selection(candidate_models=["global", "thresholds"])
+    # an unused middle category: the thin-width ridge sets the widths next to it (none fixed), so no warning that the
+    # comparisons are conservative
     msg = [str(x.message) for x in w if "model_selection()" in str(x.message) and "not used" in str(x.message)]
-    assert len(msg) == 1 and "score category 2 is not used" in msg[0] and "conservative" in msg[0]
+    assert not msg
 
 
 def test_weighted_chi2_tail_matches_closed_forms():

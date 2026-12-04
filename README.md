@@ -551,14 +551,14 @@ print(mfrm.global_fit_obsexp)   # per item and group: observed and expected mean
 
 `dif_test()` is available on all four model classes, including `MFRM`. `dif_test()`, `drf_test()` and `global_fit()` calibrate each group with the object's `calibrate()` settings, and each group on the items its persons responded to; only items (and, for `MFRM`, raters) shared by both groups are compared. (`andersen_lr_test()` is deprecated, on every model class; use `global_fit(method='andersen')`.)
 
-On `PCM`, `RSM`, and `MFRM`, `dif_test()` also tests **differential category functioning (DCF)**: whether the category widths differ by group, via `threshold_dif_table`, alongside the item-location `dif_table`. `size_adjust=True` inflates standard errors at very large N so that trivially small differences are not flagged: item-location SEs are scaled to `reference_n`, and category-width SEs are capped by `dcf_cap` (in information-weight units on `PCM`/`RSM`, in persons on `MFRM`).
+On `PCM`, `RSM`, and `MFRM`, `dif_test()` also tests **differential category functioning (DCF)**: whether the category widths differ by group, via `dcf_table`, alongside the item-location `dif_table`. `size_adjust=True` inflates standard errors at very large N so that trivially small differences are not flagged: item-location SEs are scaled to `reference_n`, and category-width SEs are capped by `dcf_cap` (in information-weight units on `PCM`/`RSM`, in persons on `MFRM`).
 
 `MFRM` additionally supports `model=` on `dif_test()`, selecting which of the 8 rater parameterisations each group is calibrated under; and a separate `drf_test()` for **Differential Rater Functioning (DRF)**, the rater-location analogue of DIF:
 
 ```python
 mfrm.dif_test(covariate='Gender', model='global')
 print(mfrm.dif_table)             # item-location DIF, per focal group
-print(mfrm.threshold_dif_table)   # DCF
+print(mfrm.dcf_table)   # DCF
 print(mfrm.dif_omnibus_table)     # omnibus test of items
 
 mfrm.drf_test(covariate='Gender', model='global')

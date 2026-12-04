@@ -24,6 +24,7 @@ import math
 import pathlib
 import threading
 import time
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -95,13 +96,19 @@ def _logged(f, name):
                             for k, v in passed.items()})
         before = set(vars(self))
         _state.depth = 1
+        caught = []
         try:
-            out = f(*bound.args, **bound.kwargs)
+            # warnings raised inside are re-issued below against the caller's line, not this wrapper's
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                out = f(*bound.args, **bound.kwargs)
         except BaseException as e:
             record.update(ok=False, error=f"{type(e).__name__}: {e}"[:500])
             raise
         finally:
             _state.depth = 0
+            for w in caught:
+                warnings.warn(w.message, w.category, stacklevel=2)
             if name == "__init__":
                 if record["ok"]:
                     self._call_log = {"owner": self, "calls": []}

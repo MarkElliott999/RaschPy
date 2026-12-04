@@ -1493,8 +1493,8 @@ def test_slm_no_data_se():
 
 
 def test_rsm_no_data_se():
-    """RSM: an empty category's thresholds and widths are rule-set (NaN under either option); a width with no
-    comparison patterns under cp-full-rcl is set by the width ridge ('posterior' finite, 'nan' NaN)."""
+    """RSM: under cp-full-rcl an empty category's thresholds and widths, and a width with no comparison patterns,
+    are set by the thin-width ridge ('posterior' finite, 'nan' NaN)."""
     from raschpy.simulation import RSM_Sim
 
     X = RSM_Sim(no_of_items=8, no_of_persons=300, max_score=4, seed=2).responses.replace(2, 1)
@@ -1503,7 +1503,11 @@ def test_rsm_no_data_se():
         m = RSM(X, max_score=4)
         m.calibrate()
         m.std_errors(se_method="sandwich", no_data_se="posterior")
-    assert m.no_data_parameters == {"widths": {1: "rule", 2: "rule", 3: "rule"}, "thresholds": {2: "rule", 3: "rule"}}
+    assert m.no_data_parameters == {"widths": {1: "ridge", 2: "ridge", 3: "ridge"}, "thresholds": {2: "ridge", 3: "ridge"}}
+    assert np.isfinite(m.cat_width_se.values).all() and np.isfinite(m.threshold_se[1:3]).all()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        m.std_errors(se_method="sandwich", no_data_se="nan")
     assert np.isnan(m.cat_width_se.values).all() and np.isnan(m.threshold_se[1:3]).all()
     rng = np.random.default_rng(0)
     rows = []
@@ -1555,9 +1559,9 @@ def test_mfrm_no_data_se():
     "model", ["global", "items", "thresholds", "matrix", "bivector", "centrality", "pseudo_halo", "bistretch"]
 )
 def test_mfrm_no_data_se_empty_category(model):
-    """A score category no response used: the shared thresholds and widths set by the empty-category rule get NaN
-    SEs under either option, sandwich or bootstrap, in every sub-model; a partly affected threshold set keeps the
-    SEs of the thresholds away from the empty category."""
+    """A score category no response used: the thin-width ridge sets the shared widths next to it and the thresholds
+    either side, which get the SE the ridge allows (no_data_se='posterior') or NaN ('nan'), sandwich or bootstrap,
+    in every sub-model; the other thresholds keep their own SEs."""
     from raschpy import MFRM
     from raschpy.simulation import MFRM_Sim
 
@@ -1565,11 +1569,17 @@ def test_mfrm_no_data_se_empty_category(model):
                  seed=3).responses
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        m = MFRM(X.replace(2, 1), max_score=4)  # category 2 empty: every width rule-set (K = 4)
+        m = MFRM(X.replace(2, 1), max_score=4)  # category 2 empty: every width next to it (K = 4)
         m.calibrate(model=model)
         m.std_errors(model=model, se_method="sandwich")
-    assert m.no_data_parameters[model]["shared"] == dict(widths=[1, 2, 3], thresholds=[1, 2, 3, 4])
-    assert np.isnan(getattr(m, f"threshold_se_{model}")).all()
+    assert m.no_data_parameters[model]["shared"] == dict(widths=[1, 2, 3], thresholds=[2, 3], kind="ridge")
+    assert np.isfinite(getattr(m, f"threshold_se_{model}")).all()
+    assert np.isfinite(list(getattr(m, f"cat_width_se_{model}").values())).all()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        m.std_errors(model=model, se_method="sandwich", no_data_se="nan")
+    se = np.asarray(getattr(m, f"threshold_se_{model}"), float)
+    assert np.isnan(se[1:3]).all() and np.isfinite(se[[0, 3]]).all()
     assert np.isnan(list(getattr(m, f"cat_width_se_{model}").values())).all()
     if model == "global":
         with warnings.catch_warnings():
@@ -1577,9 +1587,9 @@ def test_mfrm_no_data_se_empty_category(model):
             n = MFRM(MFRM_Sim(no_of_items=5, no_of_persons=300, no_of_facet_elements=4, max_score=6,
                               model="global", seed=3).responses.replace(1, 0), max_score=6)
             n.calibrate(model=model)
-            n.std_errors(model=model, se_method="bootstrap", no_of_samples=20, seed=1, no_data_se="posterior")
+            n.std_errors(model=model, se_method="bootstrap", no_of_samples=20, seed=1, no_data_se="nan")
         sh = n.no_data_parameters[model]["shared"]
-        assert sh == dict(widths=[1, 2], thresholds=[1, 2])
+        assert sh == dict(widths=[1, 2], thresholds=[1, 2], kind="ridge")
         se = n.threshold_se_global
         assert np.isnan(se[:2]).all() and np.isfinite(se[2:]).all()
 

@@ -128,7 +128,7 @@ def flatten_columns(df):
 
 
 def flatten_multiindex_rows(df):
-    """Flatten a 2-level MultiIndex row index (e.g. PCM's threshold_dif_table,
+    """Flatten a 2-level MultiIndex row index (e.g. PCM's dcf_table,
     indexed by (Item, Threshold)) to a single 'Item__Threshold' string index,
     so it round-trips through save_df/load_df/assert_df (which only support
     a single-column row index)."""
@@ -515,8 +515,8 @@ def build_pcm_dif():
 def generate_pcm_dif(m):
     base = os.path.join(FIXTURE_DIR, 'pcm')
     save_df(m.dif_table, os.path.join(base, 'dif_table.csv'))
-    save_df(flatten_multiindex_rows(m.threshold_dif_table),
-            os.path.join(base, 'threshold_dif_table.csv'))
+    save_df(flatten_multiindex_rows(m.dcf_table),
+            os.path.join(base, 'dcf_table.csv'))
     save_series(m.andersen_summary, os.path.join(base, 'dif_andersen_summary.csv'))
     print('  DIF fixtures saved → regression_data/pcm/')
 
@@ -525,8 +525,8 @@ def assert_pcm_dif(m, verbose):
     base = os.path.join(FIXTURE_DIR, 'pcm')
     assert_df('[PCM] dif_table', m.dif_table,
               os.path.join(base, 'dif_table.csv'), verbose)
-    assert_df('[PCM] threshold_dif_table', flatten_multiindex_rows(m.threshold_dif_table),
-              os.path.join(base, 'threshold_dif_table.csv'), verbose)
+    assert_df('[PCM] dcf_table', flatten_multiindex_rows(m.dcf_table),
+              os.path.join(base, 'dcf_table.csv'), verbose)
     assert_series('[PCM] dif_andersen_summary', m.andersen_summary,
                   os.path.join(base, 'dif_andersen_summary.csv'), verbose)
 
@@ -633,7 +633,7 @@ def build_rsm_dif():
 def generate_rsm_dif(m):
     base = os.path.join(FIXTURE_DIR, 'rsm')
     save_df(m.dif_table, os.path.join(base, 'dif_table.csv'))
-    save_df(m.threshold_dif_table, os.path.join(base, 'threshold_dif_table.csv'))
+    save_df(m.dcf_table, os.path.join(base, 'dcf_table.csv'))
     save_series(m.andersen_summary, os.path.join(base, 'dif_andersen_summary.csv'))
     print('  DIF fixtures saved → regression_data/rsm/')
 
@@ -642,8 +642,8 @@ def assert_rsm_dif(m, verbose):
     base = os.path.join(FIXTURE_DIR, 'rsm')
     assert_df('[RSM] dif_table', m.dif_table,
               os.path.join(base, 'dif_table.csv'), verbose)
-    assert_df('[RSM] threshold_dif_table', m.threshold_dif_table,
-              os.path.join(base, 'threshold_dif_table.csv'), verbose)
+    assert_df('[RSM] dcf_table', m.dcf_table,
+              os.path.join(base, 'dcf_table.csv'), verbose)
     assert_series('[RSM] dif_andersen_summary', m.andersen_summary,
                   os.path.join(base, 'dif_andersen_summary.csv'), verbose)
 

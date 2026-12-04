@@ -311,16 +311,37 @@ def test_null_unused_categories_refused():
         _fit(GROUPS, "cml", unused_categories="null")
 
 
-def test_category_unused_by_whole_group_raises():
+@pytest.mark.parametrize("estimation", ["cp-full-rcl", "cml"])
+def test_category_unused_by_whole_group_ridge(estimation):
+    # a category no item in a group uses is handled by a width ridge, as in RSM; with ridge=0, CML raises (as RSM)
     df, Ks = _data()
-    df.loc[df["Q1"] == 2, "Q1"] = 1
-    df.loc[df["Q2"] == 2, "Q2"] = 1
-    df.loc[df["Q3"] == 2, "Q3"] = 1
+    for q in ("Q1", "Q2", "Q3"):
+        df.loc[df[q] == 2, q] = 1
     m = rp.PCM(df, max_score_vector=Ks, validate=False)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with pytest.raises(ValueError, match="category 2"):
-            m.calibrate(scale_groups=GROUPS)
+        m.calibrate(estimation=estimation, scale_groups=GROUPS)
+    assert m.convergence["converged"] and np.isfinite(m.scale_group_thresholds.loc["A"].to_numpy(float)).all()
+    if estimation == "cml":
+        m = rp.PCM(df, max_score_vector=Ks, validate=False)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with pytest.raises(ValueError, match="category 2"):
+                m.calibrate(estimation="cml", ridge=0, scale_groups=GROUPS)
+
+
+def test_one_group_unused_category_cml_equals_rsm():
+    s = rp.RSM_Sim(no_of_items=8, no_of_persons=600, max_score=4, seed=5)
+    d = s.responses.where(s.responses != 2, 1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r = rp.RSM(d, max_score=4)
+        r.calibrate(estimation="cml")
+        p = rp.PCM(d, max_score_vector=[4] * 8)
+        p.calibrate(estimation="cml", scale_groups={"All": list(d.columns)})
+    np.testing.assert_allclose(p.scale_group_thresholds.loc["All"].to_numpy(float), r.thresholds.to_numpy(float),
+                               atol=1e-6)
+    np.testing.assert_allclose(p.items.reindex(r.items.index).to_numpy(float), r.items.to_numpy(float), atol=1e-6)
 
 
 def test_category_unused_by_one_item_is_fine():
@@ -742,7 +763,7 @@ def test_dif_one_group_reproduces_rsm(estimation, tol):
         np.testing.assert_allclose(b[c].to_numpy(float), a[c].to_numpy(float), atol=tol * 100, rtol=tol)
     assert (a["Flagged"].to_numpy() == b["Flagged"].to_numpy()).all()
     assert list(b.index.get_level_values("Item")) == list(a.index)
-    ta, tb = r.threshold_dif_table, p.threshold_dif_table
+    ta, tb = r.dcf_table, p.dcf_table
     assert tb.index.names == ["Scale group", "Category"]
     assert list(tb.index.get_level_values(1)) == list(ta["Category"])
     for c in _cols(ta, tb):
@@ -767,7 +788,7 @@ def test_dif_grouped_blocks_and_omnibus_df(estimation, groups, full_df, blocks):
             m.calibrate(estimation=estimation, scale_groups=groups)
             m.dif_test("g", omnibus_scope=scope)
         assert int(m.dif_omnibus_table["df"].iloc[0]) == expect
-        assert list(dict.fromkeys(m.threshold_dif_table.index.get_level_values(0))) == blocks
+        assert list(dict.fromkeys(m.dcf_table.index.get_level_values(0))) == blocks
         assert len(m.dif_table) == 9
         for g in m.dif_focal_models.values():
             assert g.scale_groups == groups
@@ -781,7 +802,7 @@ def test_dif_size_adjust_grouped_runs():
         warnings.simplefilter("ignore")
         m.calibrate(scale_groups={"A": ["Q1", "Q2", "Q3"]})
         m.dif_test("g", size_adjust=True)
-    assert np.isfinite(m.threshold_dif_table["SE"]).all()
+    assert np.isfinite(m.dcf_table["SE"]).all()
 
 
 def test_item_and_dif_tables_have_scale_group_level():

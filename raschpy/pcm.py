@@ -709,7 +709,7 @@ class PCM(Rasch):
         -------
         pandas.Series
             Harmonic weight per item-threshold, indexed by a (Item,
-            Category) MultiIndex matching threshold_dif_table's index.
+            Category) MultiIndex matching dcf_table's index.
         """
         matrix, row_items = self._build_pairwise_matrix()
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -890,7 +890,10 @@ class PCM(Rasch):
             score. A group of one item is not a shared scale: its item is in
             no group (with a UserWarning), and if no group has two or more
             items a ValueError is raised (the fit would be PCM). A category no item in a group uses (among the persons with
-            a non-extreme total) raises a ValueError: collapse it. With
+            a non-extreme total) leaves the group's widths next to it unidentified: they are pulled towards the
+            mean of the group's other widths by a ridge (with 'cml', RSM's unused-category width ridge, so one
+            group of all items gives RSM's CML estimates; with 'cp-full-rcl', the thin-width ridge below). With
+            'cml' and ridge=0 it raises a ValueError, as in RSM. With
             estimation='cp-full-rcl', each group's comparisons are smoothed
             as in RSM: constant / K on the observed comparisons of the group's
             item pairs whose two thresholds have the same number and
@@ -1299,8 +1302,8 @@ class PCM(Rasch):
         neither 0 nor the maximum) is dropped when drop_unused (unused_categories='drop'), as in PCM, and
         otherwise kept for the ridge, which acts on the ungrouped items only, unless the ridge cannot reach it
         (no other ungrouped item with its maximum score, the ungrouped items all sharing that maximum score,
-        and the item using more than two categories); a category unused by every item of a group raises a
-        ValueError (its threshold is not identified). Returns (keep, reasons, used), used {item index: boolean
+        and the item using more than two categories); a category unused by every item of a group is recorded in
+        self._group_unused for the width ridge, or raises a ValueError when drop_unused (no ridge). Returns (keep, reasons, used), used {item index: boolean
         array over its categories}."""
         member = {n: g for g, items in groups.items() for n in items}
 
@@ -1338,18 +1341,24 @@ class PCM(Rasch):
                         break
                 if not changed:
                     break
+            group_unused = {}
             for g, items in groups.items():
                 ii = [names.index(n) for n in items if keep[names.index(n)]]
                 if not ii:
                     continue
                 pooled = np.logical_or.reduce([used[i] for i in ii])
                 if not pooled.all():
-                    cats = ", ".join(str(int(k)) for k in np.flatnonzero(~pooled))
-                    raise ValueError(
-                        f"scale_groups: no item in group {g!r} has responses in category {cats} among the persons "
-                        f"with a non-extreme total, so the group's thresholds next to it are not identified. "
-                        f"Collapse the category (rescore the group's items) or collect more data."
-                    )
+                    if drop_unused:
+                        # no ridge (ridge=0): as RSM's CML, the thresholds next to the category have no finite estimates
+                        cats = ", ".join(str(int(k)) for k in np.flatnonzero(~pooled))
+                        raise ValueError(
+                            f"scale_groups: no item in group {g!r} has responses in category {cats} among the "
+                            f"persons with a non-extreme total, so the group's thresholds next to it have no finite "
+                            f"estimates with ridge=0. Use the default ridge, whose width ridge keeps them finite, or "
+                            f"collapse the category (rescore the group's items)."
+                        )
+                    group_unused[g] = [int(k) for k in np.flatnonzero(~pooled)]
+            self._group_unused = group_unused
             return keep, reasons, used
 
         return screen
@@ -1373,7 +1382,7 @@ class PCM(Rasch):
 
     def _scale_group_blocks(self):
         """[(label, [items])] in item order: each scale group (labelled by its name, at its first item) and each
-        item in no group (labelled by its own name)."""
+        item in no group (labelled by its name)."""
         member = {n: g for g, items in (getattr(self, "scale_groups", None) or {}).items() for n in items}
         blocks, done = [], set()
         for n in self.item_names:
@@ -1515,8 +1524,10 @@ class PCM(Rasch):
             [self.thresholds_uncentred.loc[n].dropna().values.astype(float) for n in names]
         )
         A = smooth = Pw = None
+        self._group_empty = {}
         if groups:
             A = self._scale_group_design(names, Ks, self._apply_scale_groups(groups, dropped))
+            self._group_empty = self._scale_group_empty(names, Ks, X)
             smooth, Pw = self._scale_group_smoothing(names, Ks, X)
         self._scale_group_A = A
         fit = self._rcl_fit(X, Ks, b0, getattr(self, "_ridge_setting", 0.0), cpat=self.estimation == "cpat-rcl", A=A,
@@ -1562,6 +1573,64 @@ class PCM(Rasch):
                 UserWarning,
                 stacklevel=3,
             )
+
+    def _scale_group_empty(self, names, Ks, X):
+        """'cp-full-rcl' with scale_groups: {group: its empty score categories} (no response to any of its items),
+        with one UserWarning. The thresholds either side of an empty category are not identified separately; the
+        thin-width ridge pulls the widths next to it towards the mean of the group's other widths, as in RSM, so
+        one group of all items gives RSM's estimates."""
+        pos = {n: i for i, n in enumerate(names)}
+        out = {}
+        for g, items in self.scale_groups.items():
+            ii = [pos[n] for n in items]
+            K = int(Ks[ii[0]])
+            empty = _rcl.empty_categories(_rcl.category_counts(X[None][:, :, ii], K))
+            if empty:
+                out[g] = [int(c) for c in empty]
+        if out:
+            parts = []
+            for g, cats in out.items():
+                K = int(Ks[pos[self.scale_groups[g][0]]])
+                thr = sorted({t for c in cats for t in (c, c + 1) if 1 <= t <= K})
+                parts.append(f"group {g!r}: categor{'ies' if len(cats) > 1 else 'y'} "
+                             f"{', '.join(map(str, cats))} (thresholds {', '.join(map(str, thr))})")
+            warnings.warn(
+                "scale_groups: score categories with no responses to any item of their group ("
+                + "; ".join(parts)
+                + "). The data cannot separate the thresholds either side of such a category; with "
+                "estimation='cp-full-rcl' the category widths next to it are pulled towards the mean of the "
+                "group's other widths by the thin-width ridge, which sets them. Collapse the category (rescore the "
+                "group's items) if it is not a genuine response option.",
+                UserWarning,
+                stacklevel=4,
+            )
+        return out
+
+    def _group_unused_ridge(self, names, Ks):
+        """scale_groups with estimation='cml': RSM's unused-category width ridge (RSM.CML_WIDTH_RIDGE,
+        _rcl.width_ridge_rows) on the shared widths of each group with a category none of its items use among the
+        persons with a non-extreme total (self._group_unused, from the screen): penalty matrix on the stacked
+        uncentred thresholds, or None if no group has one."""
+        from raschpy.rsm import RSM
+
+        unused = getattr(self, "_group_unused", None) or {}
+        if not unused:
+            return None
+        off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
+        pos = {n: i for i, n in enumerate(names)}
+        P = np.zeros((off[-1], off[-1]))
+        for g, cats in unused.items():
+            i0 = pos[self.scale_groups[g][0]]
+            K = int(Ks[i0])
+            if K < 2:
+                continue
+            R = np.zeros((K - 1, off[-1]))  # the group's widths D_k = b[i0, k + 1] - b[i0, k], shared by its items
+            for k in range(K - 1):
+                R[k, off[i0] + k + 1], R[k, off[i0] + k] = 1.0, -1.0
+            rows, _ = _rcl.width_ridge_rows(K, cats, K - 1, slice(0, K - 1))
+            M = rows @ R
+            P += RSM.CML_WIDTH_RIDGE * M.T @ M
+        return P
 
     def _ungrouped_positions(self, names):
         """Positions in names of the items in no scale group (all of them without scale_groups)."""
@@ -1624,7 +1693,10 @@ class PCM(Rasch):
                 for k in range(K - 1):
                     R[k, off[ii[0]] + k + 1], R[k, off[ii[0]] + k] = 1.0, -1.0
                 Pw += 2.0 * R.T @ _rcl.width_penalty_matrix(rho) @ R
-                thin += [f"group {g!r}: thresholds {k + 1} and {k + 2}" for k in np.flatnonzero(rho)]
+                # a distance next to an empty category is described by the empty-category warning instead, as in RSM
+                emp = {j for j in (getattr(self, "_group_empty", None) or {}).get(g, ()) if 0 < j < K}
+                thin += [f"group {g!r}: thresholds {k + 1} and {k + 2}" for k in np.flatnonzero(rho)
+                         if not emp & {k, k + 1, k + 2}]
             if constant is None:
                 n_g = int(self.responses[list(items)].notna().any(axis=1).sum())
                 c_item = RSM._default_constant(n_g, len(ii), K)
@@ -1681,6 +1753,7 @@ class PCM(Rasch):
         mode = getattr(self, "_cml_unused", "drop")
         groups = getattr(self, "_scale_groups_request", None)
         keep_unused = mode in ("null", "ridge")
+        self._group_empty = {}
         dropped = self._cml_drop_items(
             self.max_score_vector.reindex(self.item_names).to_numpy(),
             keep_unused=keep_unused,
@@ -1727,9 +1800,12 @@ class PCM(Rasch):
                 if self.ridge > 0
                 else None
             )
-        if self.ridge > 0 and marks is None:
+        Pu = self._group_unused_ridge(names, list(Ks)) if groups else None
+        if Pu is not None:
+            self._cml_Pb = Pu if self._cml_Pb is None else self._cml_Pb + Pu
+        if (self.ridge > 0 or Pu is not None) and marks is None:
             # start from the ridge 'cp-full-rcl' estimates: the same maximum, reached faster
-            rcl_start = self._rcl_fit(X, list(Ks), b0, setting, A=self._scale_group_A)
+            rcl_start = self._rcl_fit(X, list(Ks), b0, setting, A=self._scale_group_A, Pw=Pu)
             self.ridge = self._block_ridge(names, list(Ks), b0, setting, rcl=False)[0]
             if rcl_start["converged"]:
                 start = rcl_start["b"] - rcl_start["b"].mean()
@@ -2977,6 +3053,20 @@ class PCM(Rasch):
         )
         if not hasattr(self, "thresholds_uncentred"):
             self.calibrate(**cal_kw)
+        group_empty = getattr(self, "_group_empty", None) if self.estimation in ("cp-full-rcl", "cpat-rcl") else None
+        if se_method is None and group_empty:
+            # as RSM: the widths next to an empty category are set by the thin-width ridge, not by the data
+            se_method = "bootstrap"
+            warnings.warn(
+                "Standard errors computed by bootstrap rather than analytically (sandwich), because "
+                + "; ".join(f"category {c} of scale group {g!r} has 0 responses across its items"
+                            for g, cats in group_empty.items() for c in cats)
+                + ": the threshold estimates then rely on smoothing that the analytic standard errors do not "
+                "account for. Consider collapsing the category or collecting more data. Pass se_method= to choose "
+                "the method explicitly.",
+                UserWarning,
+                stacklevel=2,
+            )
         if (
             se_method is not None
             or (self._calibrate_args.get("method") or "log-lik") != "log-lik"
@@ -5230,7 +5320,7 @@ class PCM(Rasch):
 
     def _with_scale_group_level(self, table):
         """With scale_groups: table (indexed by item) with a Scale group level added, rows (Scale group, Item), an
-        item in no group labelled by its own name (as threshold_stats_uncentred); unchanged otherwise."""
+        item in no group labelled by its name (as threshold_stats_uncentred); unchanged otherwise."""
         if not getattr(self, "scale_groups", None):
             return table
         label = {n: g for g, items in self._scale_group_blocks() for n in items}
@@ -5283,7 +5373,7 @@ class PCM(Rasch):
         return df
 
     def _dif_block_weights(self, hweights, row_index, common_items):
-        """dif_test(size_adjust=True): the harmonic-mean information weight of each threshold_dif_table row: an
+        """dif_test(size_adjust=True): the harmonic-mean information weight of each dcf_table row: an
         item's own, or, for a scale group, the sum over its common items."""
         groups = getattr(self, "scale_groups", None) or {}
         out = []
@@ -5400,7 +5490,7 @@ class PCM(Rasch):
            form their multiple-comparison correction pool, independent
            of other items and of the item-location correction pool in (1).
            Not affected by test=/omnibus= — those only govern component
-           (1). Results in self.threshold_dif_table.
+           (1). Results in self.dcf_table.
 
         With scale_groups (estimation='cml' or 'cp-full-rcl'), the reference
         and focal groups' models are calibrated with the scale groups:
@@ -5459,7 +5549,7 @@ class PCM(Rasch):
             cost: two person-location re-estimations per item per focal group).
             The existing 'Flagged' column in dif_table always reflects the
             Wald test; 'Flagged_LR' is added when test is 'lr' or 'both'.
-            Does not affect threshold_dif_table.
+            Does not affect dcf_table.
             With PAIR estimates, test='lr'/'both' is mildly liberal;
             test='wald' (the default) is preferred. With CML estimates, the
             per-item test is a conditional likelihood ratio between nested
@@ -5545,11 +5635,11 @@ class PCM(Rasch):
             result suggests the DIF is predominantly category-structure-
             driven, but 'full' alone can't isolate or quantify that split.
             For that, use dif_table (item-location / uniform) and
-            threshold_dif_table (per-item category widths / the DCF
+            dcf_table (per-item category widths / the DCF
             component) directly, each independently Wald-tested and
             corrected — omnibus_scope only
             controls the scope of this one joint significance test, not
-            what dif_table/threshold_dif_table report. Confirmed by
+            what dif_table/dcf_table report. Confirmed by
             null-DIF simulation: ~nominal rejection rate, slightly
             conservative.
         welch : bool or None, default None
@@ -5558,7 +5648,7 @@ class PCM(Rasch):
             Welch's t-test: the statistic diff / combined SE referred to a
             t-distribution with Welch-Satterthwaite degrees of freedom (from
             each group's SE and person count, in the 'df' columns of
-            dif_table and threshold_dif_table), which allows for estimating
+            dif_table and dcf_table), which allows for estimating
             the SEs from the groups' persons. welch=False still gives the
             normal (z) reference, the t-test's large-sample limit and less
             accurate, until the argument is removed. Does not affect
@@ -5584,7 +5674,7 @@ class PCM(Rasch):
             rather than each group's actual n, for internal consistency.
         reference_n : int, default 100
             Reference sample size for size_adjust=True's item-location
-            component only (dif_table) — does not affect threshold_dif_table,
+            component only (dif_table) — does not affect dcf_table,
             which uses dcf_cap instead (see below). 100 is Tristán's
             default recommendation; ~60 is suggested there for closer
             alignment with the ETS Category B boundary specifically
@@ -5642,7 +5732,7 @@ class PCM(Rasch):
             If True, adds an ETS-style 'Category' column to dif_table
             (item-location component only — the 0.43/0.64 logit defaults
             are calibrated for item-location DIF specifically, not
-            threshold DIF, so this doesn't extend to threshold_dif_table):
+            threshold DIF, so this doesn't extend to dcf_table):
             'A' (negligible), 'B+'/'B-' (slight to moderate), or 'C+'/'C-'
             (moderate to large), following Zwick, Thayer & Lewis (1999).
             Sign: '+' means Difference > 0 (item harder for focal, i.e.
@@ -5717,7 +5807,7 @@ class PCM(Rasch):
             component only if omnibus_scope='item' (default); item location
             and threshold/category-structure jointly if omnibus_scope='full'
             — see omnibus_scope. None if omnibus=False.
-        threshold_dif_table : pandas.DataFrame
+        dcf_table : pandas.DataFrame
             Differential category functioning (DCF), tested via category
             *widths* (thresholds[k+1] - thresholds[k]) rather than raw
             threshold locations — locations are partial sums of widths, so
@@ -6240,7 +6330,7 @@ class PCM(Rasch):
             else None
         )
         self.dif_excluded_groups = excluded_groups
-        self.threshold_dif_table = pd.concat(all_threshold_rows)
+        self.dcf_table = pd.concat(all_threshold_rows)
         self.dif_reference = reference
         self.dif_covariate = covariate
         self.dif_reference_model = ref_model
@@ -7038,7 +7128,7 @@ class PCM(Rasch):
             Threshold statistics using absolute (uncentred) threshold values.
             MultiIndex rows (item, threshold number); with scale_groups,
             (scale group, item, threshold number), an item in no group
-            labelled by its own name.
+            labelled by its name.
         threshold_stats : pandas.DataFrame
             Threshold statistics using centred threshold offsets (uncentred
             estimate minus central item location), with the standard errors
@@ -7052,7 +7142,7 @@ class PCM(Rasch):
             threshold SEs here are correlated, not independent). With
             scale_groups: one row per shared threshold, MultiIndex rows
             (scale group, threshold number), as RSM's threshold table for
-            each group (an item in no group labelled by its own name):
+            each group (an item in no group labelled by its name):
             the shared centred estimate, its standard error, and fit
             statistics pooled over the group's items as RSM pools over all
             items.
@@ -7187,7 +7277,7 @@ class PCM(Rasch):
 
     def _scale_group_threshold_table(self, columns, interval, dp):
         """threshold_stats with scale_groups: one row per shared centred threshold, rows (Scale group, Threshold);
-        an item in no group is labelled by its own name. Estimates and standard errors of the shared pattern, fit
+        an item in no group is labelled by its name. Estimates and standard errors of the shared pattern, fit
         statistics pooled over the group's items (scale_group_threshold_fit); the same columns as the per-item
         table."""
         ses = self._scale_group_centred_se(interval)

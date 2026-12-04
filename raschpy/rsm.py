@@ -607,14 +607,13 @@ class RSM(Rasch):
         either side of the category can be. They are set by a larger,
         targeted smoothing constant, lambda times the mean pair total, with
         lambda set by the estimated width of the other categories (narrower
-        categories get more smoothing). estimation='cp-full-rcl' and
-        'cpat-rcl' use this for the widths next to an unused category; in
-        simulations of 'cp-full-rcl' (RSM and MFRM data, maximum score 3 to
-        5) it also distorted the thresholds that can be estimated (the steps
-        between the used categories came out 0.54 to 0.86 times their true
-        size with one middle category unused, and 2.4 to 3.5 times with two
-        adjacent ones), where estimation='cml' recovered them with little
-        bias. A UserWarning describes the problem and the options.
+        categories get more smoothing). estimation='pair-cpat' uses this; up to
+        v2.0.0 'cp-full-rcl' and 'cpat-rcl' did too, for the widths next to an
+        unused category, but in simulations it distorted the thresholds that
+        can be estimated and, with two adjacent unused categories, spread
+        person estimates out about 3.5-fold, so from v2.1.0 their thin-width
+        ridge sets those widths. A UserWarning describes the problem and the
+        options.
 
         Parameters
         ----------
@@ -755,13 +754,41 @@ class RSM(Rasch):
         thresholds -= thresholds.mean()
         return thresholds
 
+    def rescore(self, mapping=None, new_object=False, name=None):
+        """
+        Rescore every item with one mapping {old score: new score} (RSM has one rating scale for all items, so
+        there is no items= or groups=, and no per-item {item: {old: new}} form).
+        The mapping must cover every score from each item's lowest observed score to the maximum score, keep their
+        order and give new scores 0, 1, 2, ... with no gaps; the maximum score updates automatically. The mappings
+        are listed in rescored_items. new_object and name as Rasch.rescore().
+
+        Returns the object edited (self, or the new object).
+        """
+        if isinstance(mapping, dict) and any(isinstance(v, dict) for v in mapping.values()):
+            raise ValueError(
+                "rescore(): RSM has one rating scale for all items, so give one mapping {old score: new score}, "
+                "applied to every item (use PCM for per-item mappings)."
+            )
+        return Rasch.rescore(self, mapping=mapping, new_object=new_object, name=name)
+
+    def collapse_categories(self, categories=None, new_object=False, name=None):
+        """
+        Merge adjacent score categories of every item (RSM has one rating scale, so there is no items= or
+        groups=): categories a tuple of adjacent scores, e.g. (1, 2), or a list of such tuples; each tuple becomes its
+        lowest score and the scores above are renumbered. new_object and name as Rasch.rescore().
+
+        Returns the object edited (self, or the new object).
+        """
+        return Rasch.collapse_categories(self, categories=categories, new_object=new_object, name=name)
+
     def _no_data_parameters(self, no_info_kind):
         """{'widths': {k: kind}, 'thresholds': {k: kind}} for the thresholds and category widths (width k between
         thresholds k and k+1) the data do not inform, kind 'rule' (set by the empty-category rule or the
         no-information placeholder, outside the likelihood) or 'ridge' (set by a penalty in the fit): an empty
-        score category j makes thresholds j and j+1, and widths j-1, j and j+1, rule-set; a width with no
-        comparison patterns is no_info_kind ('ridge' under 'cp-full-rcl'/'cpat-rcl', whose width ridge sets it;
-        'rule' under 'pair-cpat', whose placeholder does). Empty dict if none."""
+        middle score category j makes thresholds j and j+1, and widths j-1, j and j+1, data-free, as does a width
+        with no comparison patterns; their kind is no_info_kind ('ridge' under 'cp-full-rcl'/'cpat-rcl', whose
+        thin-width ridge sets them; 'rule' under 'pair-cpat', whose empty-category rule and placeholder do).
+        Empty dict if none."""
         K = self.max_score
         x = np.array(self.responses, dtype=np.float64)
         counts = np.array([(x == j).sum() for j in range(K + 1)])
@@ -770,8 +797,8 @@ class RSM(Rasch):
         for j in empty:
             for k in (j - 1, j, j + 1):
                 if 1 <= k <= K - 1:
-                    widths[k] = "rule"
-            thresholds[j] = thresholds[j + 1] = "rule"
+                    widths[k] = no_info_kind
+            thresholds[j] = thresholds[j + 1] = no_info_kind
         for k in range(1, K):
             if k not in widths and sum(a.sum() for a in self._cpat_counts(k, x)) == 0:
                 widths[k] = no_info_kind
@@ -994,17 +1021,19 @@ class RSM(Rasch):
             )
         else:
             name = est if est in ("cp-full-rcl", "cpat-rcl", "pair-cpat") else "cp-full-rcl"
-            if name == "cp-full-rcl":
+            if name in ("cp-full-rcl", "cpat-rcl"):
                 text += (
-                    "With estimation='cp-full-rcl', category widths next to an unused category are set by a smoothing "
-                    "rule; simulations indicate that this also distorts other thresholds and renders conditional fit "
-                    "statistics and p-values unreliable. "
+                    f"With estimation={name!r}, the category widths next to an unused category are pulled towards the "
+                    f"mean of the other widths by a ridge, which sets them; in simulations this compressed person "
+                    f"estimates somewhat (median slope 0.90-0.96 on the true values), and conditional fit statistics "
+                    f"and p-values are not reliable. "
                 )
             else:
                 text += (
                     f"With estimation={name!r}, category widths next to an unused category are set by a smoothing "
-                    f"rule, the same as with estimation='cp-full-rcl', for which simulations indicate that this also "
-                    f"distorts other thresholds and renders conditional fit statistics and p-values unreliable. "
+                    f"rule; simulations indicate that this also distorts other thresholds (with two adjacent unused "
+                    f"categories it spread person estimates out about 3.5-fold) and renders conditional fit statistics "
+                    f"and p-values unreliable. "
                 )
             if no_pairs:
                 text += "Here, no pair of adjacent categories are both used, so item locations cannot be estimated either. "
@@ -1728,22 +1757,28 @@ class RSM(Rasch):
         X = np.array(self.responses, dtype=np.float64)[None]
         counts = _rcl.pattern_counts(X, K)
         cat_counts = _rcl.category_counts(X, K)
-        split = _rcl.empty_widths(cat_counts, K)
-        if not split and _rcl.empty_categories(cat_counts):
-            # unused bottom or top categories only: threshold_set(), which warns otherwise, is not run
-            self._warn_empty_categories(_rcl.empty_categories(cat_counts))
+        # an empty score category: the widths next to it are set by the thin-width ridge (one-sided patterns get its
+        # full weight), with every comparison kept; v2.1.0 replaced the empty-category rule of threshold_set() here,
+        # which in simulations spread person estimates out about 3.5-fold with two adjacent empty categories
+        split = []
+        # widths next to an empty middle category are described by the empty-category warning, not the thin or
+        # no-information ones (as before v2.1.0, when they were split out of the fit)
+        empty_all = _rcl.empty_categories(cat_counts)
+        near_empty = {j for j in empty_all if 0 < j < K}
+        if empty_all:
+            self._warn_empty_categories(empty_all)
         rho = _rcl.width_ridges(counts[1], counts[2], K, exclude=split)
         x = X[0]
         observations = {
             k: float(sum(a.sum() for a in self._cpat_counts(k, x))) for k in range(1, K)
         }
         no_information = [
-            k for k in range(1, K) if observations[k] == 0 and k - 1 not in split
+            k for k in range(1, K) if observations[k] == 0 and not near_empty & {k - 1, k, k + 1}
         ]
         thin = [
             k
             for k in range(1, K)
-            if 0 < observations[k] < self.CPAT_THIN_COUNT and k - 1 not in split
+            if 0 < observations[k] < self.CPAT_THIN_COUNT and not near_empty & {k - 1, k, k + 1}
         ]
         if no_information and no_info == "raise":
             raise ValueError(self._no_info_message(no_information[0]))
@@ -1758,7 +1793,7 @@ class RSM(Rasch):
             0.0,
             width_rho=rho,
             fixed_widths={k: 0.0 for k in split},
-            full=dict(X=X, empty=_rcl.empty_categories(cat_counts)) if full else None,
+            full=dict(X=X, empty=[]) if full else None,
         )
         if no_information:
             self._warn_no_information(no_information)
@@ -1819,7 +1854,7 @@ class RSM(Rasch):
         """The penalty matrix, smoothing constants and pattern set of the object's 'cp-full-rcl' / 'cpat-rcl' fit,
         in the stacked uncentred thresholds, for the fit with the anchors fixed: the smoothing constants
         (constant / K on the patterns comparing the same threshold number, threshold_constant on adjacent ones) and
-        the thin-width ridge. An unused category (its widths split out of the fit) raises a ValueError."""
+        the thin-width ridge. An unused category raises a ValueError (the fixed-anchor fit is not available then)."""
         K, I = int(self.max_score), len(names)
         Xr = np.asarray(X, float)[None]
         cat_counts = _rcl.category_counts(Xr, K)
@@ -4297,8 +4332,7 @@ class RSM(Rasch):
         (_pair_influence), and each category width from the derivatives of its CPAT estimator (the cpat-cl
         equation, or the information-weighted mean) in the person's own comparison counts and the item
         locations' influence, with its smoothing constant held fixed; a width with no information (set to
-        the mean of the others) has the mean of their influence. Widths set by the empty-category rule
-        after 'cp-full-rcl' or 'cpat-rcl' keep the composite fit's influence.
+        the mean of the others) has the mean of their influence.
         """
         K, I = self.max_score, self.no_of_items
         if self.estimation in ("cp-full-rcl", "cpat-rcl"):
@@ -4759,7 +4793,7 @@ class RSM(Rasch):
            reflects Cov(threshold_k, threshold_{k+1}) without a separate
            covariance term), with its own multiple-comparison correction
            pool. Not affected by test=/omnibus= — those only govern
-           component (1). Results in self.threshold_dif_table.
+           component (1). Results in self.dcf_table.
 
         Parameters
         ----------
@@ -4805,7 +4839,7 @@ class RSM(Rasch):
             cost: two person-location re-estimations per item per focal group).
             The existing 'Flagged' column in dif_table always reflects the
             Wald test; 'Flagged_LR' is added when test is 'lr' or 'both'.
-            Does not affect threshold_dif_table.
+            Does not affect dcf_table.
             With PAIR estimates, test='lr'/'both' is mildly liberal;
             test='wald' (the default) is preferred. With CML estimates, the
             per-item test is a conditional likelihood ratio between nested
@@ -4852,7 +4886,7 @@ class RSM(Rasch):
             Welch's t-test: the statistic diff / combined SE referred to a
             t-distribution with Welch-Satterthwaite degrees of freedom (from
             each group's SE and person count, in the 'df' columns of
-            dif_table and threshold_dif_table), which allows for estimating
+            dif_table and dcf_table), which allows for estimating
             the SEs from the groups' persons. welch=False still gives the
             normal (z) reference, the t-test's large-sample limit and less
             accurate, until the argument is removed. Does not affect
@@ -4878,7 +4912,7 @@ class RSM(Rasch):
             rather than each group's actual n, for internal consistency.
         reference_n : int, default 100
             Reference sample size for size_adjust=True's item-location
-            component only (dif_table) — does not affect threshold_dif_table,
+            component only (dif_table) — does not affect dcf_table,
             which uses dcf_cap instead (see below). 100 is Tristán's
             default recommendation; ~60 is suggested there for closer
             alignment with the ETS Category B boundary specifically
@@ -4937,7 +4971,7 @@ class RSM(Rasch):
             If True, adds an ETS-style 'Category' column to dif_table
             (item-location component only — the 0.43/0.64 logit defaults
             are calibrated for item-location DIF specifically, not
-            threshold DIF, so this doesn't extend to threshold_dif_table):
+            threshold DIF, so this doesn't extend to dcf_table):
             'A' (negligible), 'B+'/'B-' (slight to moderate), or 'C+'/'C-'
             (moderate to large), following Zwick, Thayer & Lewis (1999).
             Sign: '+' means Difference > 0 (item harder for focal, i.e.
@@ -5011,7 +5045,7 @@ class RSM(Rasch):
             One row per focal group: 'LR', 'df', 'p', 'Flagged' — Andersen-
             style joint test of every common item at once (item-location
             component only). None if omnibus=False.
-        threshold_dif_table : pandas.DataFrame
+        dcf_table : pandas.DataFrame
             Differential category functioning (DCF), tested via category
             *widths* (thresholds[k+1] - thresholds[k]) rather than raw
             threshold locations — see component 2 above. One row per
@@ -5451,7 +5485,7 @@ class RSM(Rasch):
             else None
         )
         self.dif_excluded_groups = excluded_groups
-        self.threshold_dif_table = pd.concat(all_threshold_rows, ignore_index=True)
+        self.dcf_table = pd.concat(all_threshold_rows, ignore_index=True)
         self.dif_reference = reference
         self.dif_covariate = covariate
         self.dif_reference_model = ref_model

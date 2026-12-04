@@ -104,6 +104,89 @@ def _disorder_flag(widths):
     return out
 
 
+
+# ------------------------------------------------------------------------------ renaming in place
+_RENAME_EXCLUDE = frozenset({"original_data", "_original_max", "_original_exogenous", "edits", "_init_drop_names",
+                             "_call_log", "derived", "parent", "derived_name", "derivation", "_keep_original_data"})
+
+
+def _relabel(v, mapping, suffix_kind=False, _seen=None, protect=frozenset()):
+    """A copy of v with every label in mapping (old name -> new name) replaced: pandas index and column labels (every
+    level of a MultiIndex), dict keys and values, list / tuple / set elements, object arrays and object-dtype pandas
+    values, strings equal to an old name, and the attributes of a fitted RaschPy object or a namespace held as a
+    result. suffix_kind=True (items) also maps index labels '<old>_<k>' (k digits), as in threshold_list. Numbers,
+    numeric arrays and other objects are returned as they are."""
+    if _seen is None:
+        _seen = {}
+
+    def suffixed(x):
+        # '<old>_<k>' (an item's threshold label), unless x is itself a current name (protect)
+        if suffix_kind and x not in protect:
+            m = re.fullmatch(r"(.*)_(\d+)", x)
+            if m and m.group(1) in mapping:
+                return f"{mapping[m.group(1)]}_{m.group(2)}"
+        return x
+
+    if isinstance(v, str):
+        return mapping[v] if v in mapping else suffixed(v)
+    if isinstance(v, (bool, int, float, complex, np.number, type(None))):
+        return v
+    if isinstance(v, (pd.Index, pd.DataFrame, pd.Series)):
+        def lab(x):
+            if isinstance(x, tuple):
+                return tuple(lab(y) for y in x)
+            if isinstance(x, str):
+                return mapping[x] if x in mapping else suffixed(x)
+            return x
+        def relab_index(ix):
+            if isinstance(ix, pd.MultiIndex):
+                return pd.MultiIndex.from_tuples([lab(t) for t in ix], names=ix.names) if len(ix) else ix
+            if ix.dtype == object or ix.dtype.kind in ("U", "O") or str(ix.dtype) in ("str", "string"):
+                labels = [lab(x) for x in ix]
+                try:
+                    return pd.Index(labels, name=ix.name, dtype=ix.dtype)
+                except (TypeError, ValueError):
+                    return pd.Index(labels, name=ix.name)
+            if isinstance(ix, pd.CategoricalIndex):
+                return ix.rename_categories(lambda x: lab(x))
+            return ix
+        if isinstance(v, pd.Index):
+            return relab_index(v)
+        out = v.copy()
+        out.index = relab_index(out.index)
+        if isinstance(out, pd.DataFrame):
+            out.columns = relab_index(out.columns)
+            for k, c in enumerate(out.columns):
+                col = out.iloc[:, k]
+                if col.dtype == object or str(col.dtype) in ("str", "string"):
+                    out.iloc[:, k] = col.map(lambda x: _relabel(x, mapping, suffix_kind, _seen, protect)).astype(col.dtype)
+        elif out.dtype == object or str(out.dtype) in ("str", "string"):
+            out = out.map(lambda x: _relabel(x, mapping, suffix_kind, _seen, protect)).astype(out.dtype)
+        return out
+    if isinstance(v, np.ndarray):
+        if v.dtype == object:
+            return np.array([_relabel(x, mapping, suffix_kind, _seen, protect) for x in v.ravel()], dtype=object).reshape(v.shape)
+        return v
+    if isinstance(v, dict):
+        return type(v)((_relabel(k, mapping, suffix_kind, _seen, protect), _relabel(x, mapping, suffix_kind, _seen, protect))
+                       for k, x in v.items()) if type(v) is not dict else {
+            _relabel(k, mapping, suffix_kind, _seen, protect): _relabel(x, mapping, suffix_kind, _seen, protect) for k, x in v.items()}
+    if isinstance(v, (list, tuple, set, frozenset)):
+        items = [_relabel(x, mapping, suffix_kind, _seen, protect) for x in v]
+        if isinstance(v, tuple) and hasattr(v, "_fields"):
+            return type(v)(*items)
+        return type(v)(items)
+    if isinstance(v, Rasch) or type(v).__name__ in ("SimpleNamespace", "_Namespace"):
+        if id(v) in _seen:
+            return v
+        _seen[id(v)] = v
+        for k, x in list(vars(v).items()):
+            if k in _RENAME_EXCLUDE:
+                continue
+            v.__dict__[k] = _relabel(x, mapping, suffix_kind, _seen, protect)
+        return v
+    return v
+
 class _SimParams:
     """
     Namespace container for generating parameters when a model is instantiated
@@ -540,6 +623,19 @@ class Rasch:
     def person_ids(self):
         """Alias for self.person_names."""
         return self.person_names
+
+    @property
+    def threshold_dif_table(self):
+        """Deprecated name (v2.1.0) of self.dcf_table, dif_test()'s differential category functioning (DCF) table
+        (category widths; not differential step functioning, which 'threshold DIF' suggests). FutureWarning."""
+        warnings.warn("threshold_dif_table is deprecated: use dcf_table (the differential category functioning "
+                      "table, tested on the category widths).", FutureWarning, stacklevel=2)
+        return self.dcf_table
+
+    @threshold_dif_table.setter
+    def threshold_dif_table(self, value):
+        warnings.warn("threshold_dif_table is deprecated: use dcf_table.", FutureWarning, stacklevel=2)
+        self.dcf_table = value
 
     def check_data_connectivity(self):
         """
@@ -1515,7 +1611,9 @@ class Rasch:
                 if c in first:
                     new = first[c]
                     items = step["groups"][new]
-                    cols[new] = data[items].sum(axis=1, min_count=len(items)).where(data[items].notna().all(axis=1))
+                    present = data[items].notna()
+                    keep = present.any(axis=1) if step.get("missing", "any") == "all" else present.all(axis=1)
+                    cols[new] = data[items].sum(axis=1, min_count=1).where(keep)
                     maxs[new] = int(sum(maxs[i] for i in items))
                 elif c not in used:
                     cols[c] = data[c]
@@ -1677,11 +1775,69 @@ class Rasch:
         return out
 
     # ------------------------------------------------------------------------------ renaming
-    def rename_item(self, old, new):
+
+    def _name_sets(self):
+        """{kind: set of current names} for the rename kinds: items, persons and (MFRM) facet elements."""
+        out = {"rename_items": set(self.responses.columns), "rename_persons": set(self.person_names)}
+        if hasattr(self, "facet_names"):
+            out["rename_facet_elements"] = set(self.facet_names)
+        return out
+
+    def _rename(self, step, new_object=False, name=None):
+        """A rename (step: method, kind, mapping old -> new), made in place: every stored attribute (data, results,
+        records, a fitted sub-model held as a result) is relabelled, so the calibration and results are kept; the
+        attributes the edit history replays from (original_data, edits, ...) keep the names they were made with. The
+        step is recorded in self.edits, so undo_edits() and the replay script work as for other edits. If an old or
+        new name is also the name of another kind of label (e.g. an item and a person both named '1'), labels could
+        not be told apart, so a ValueError is raised and nothing is renamed."""
+        mapping = dict(step["mapping"])
+        kind = step["kind"]
+        others = set().union(*[v for k, v in self._name_sets().items() if k != kind])
+        clash = (set(mapping) | set(mapping.values())) & others
+        if clash:
+            raise ValueError(
+                f"{step['method']}(): {sorted(clash)} {'is' if len(clash) == 1 else 'are'} also the name of another kind "
+                f"of label (an item, a person or a facet element), so the labels could not be told apart; choose a name "
+                f"not used for another kind of label. Nothing was renamed."
+            )
+        self._ensure_original()
+        protect = frozenset(self._name_sets()[kind]) - set(mapping)
+        if new_object and "_pre_fit_attrs" in vars(self):
+            # a renamed copy, with its calibration and results, stored in self.derived; this object is unchanged
+            derived = self.__dict__.setdefault("derived", {})
+            if name is None:
+                name = f"{step['method']}_{1 + sum(1 for k in derived if str(k).startswith(step['method'] + '_'))}"
+            elif name in derived:
+                raise ValueError(f"self.derived already has an object named {name!r}; choose another name.")
+            held = {k: self.__dict__.pop(k) for k in ("derived", "parent", "_call_log", "derived_name", "derivation")
+                    if k in self.__dict__}
+            try:
+                target = copy.deepcopy(self)
+            finally:
+                self.__dict__.update(held)
+            target.parent, target.derived_name, target.derivation, target.derived = self, name, [dict(step)], {}
+            derived[name] = target
+        else:
+            target = self
+            if "derivation" in self.__dict__:
+                self.derivation = list(self.derivation) + [dict(step)]
+        for k, v in list(target.__dict__.items()):
+            if k in _RENAME_EXCLUDE:
+                continue
+            target.__dict__[k] = _relabel(v, mapping, suffix_kind=kind == "rename_items", protect=protect)
+        target.edits = list(getattr(self, "edits", [])) + [step]
+        return target
+    def rename_item(self, old, new, new_object=False, name=None):
         """
-        Rename a single item. The object is rebuilt with the new name (results are cleared, with one
-        UserWarning, if it had been calibrated); the rename is recorded in self.edits and can be undone with
-        undo_edits().
+        Rename a single item, in place: every table and attribute, including the calibration and any results, uses
+        the new name, so nothing is cleared or recomputed (see _rename()). The rename is recorded in self.edits and
+        can be undone with undo_edits(). If the old or new name is also another kind of label (a person, or in MFRM
+        a facet element), a ValueError is raised and nothing is renamed.
+
+        new_object=True, on a calibrated object: a copy with the new name, keeping its calibration and results, is
+        stored in self.derived under name (default 'rename_item_1', ...) with .parent, .derived_name and .derivation,
+        and returned; this object is unchanged. On an object not yet calibrated, new_object=True has no effect (as
+        for the other edits). Returns the object renamed (self, or the new object).
         """
         if old not in self.responses.columns:
             warnings.warn(f"Old item name {old!r} not found in data.", UserWarning, stacklevel=2)
@@ -1695,11 +1851,11 @@ class Rasch:
         if new in self.responses.columns:
             warnings.warn("New item name is a duplicate of an existing item name.", UserWarning, stacklevel=2)
             return
-        self._edit(dict(method="rename_item", kind="rename_items", mapping={old: new}))
+        return self._rename(dict(method="rename_item", kind="rename_items", mapping={old: new}), new_object, name)
 
-    def rename_items_all(self, new_names):
+    def rename_items_all(self, new_names, new_object=False, name=None):
         """
-        Rename all items at once (new names in column order). Rebuilds and records as rename_item().
+        Rename all items at once (new names in column order), in place, as rename_item().
         """
         if len(new_names) != len(set(new_names)):
             warnings.warn("List of new item names contains duplicates.", UserWarning, stacklevel=2)
@@ -1710,12 +1866,12 @@ class Rasch:
                 stacklevel=2,
             )
         else:
-            self._edit(dict(method="rename_items_all", kind="rename_items",
-                            mapping=dict(zip(self.responses.columns, new_names))))
+            return self._rename(dict(method="rename_items_all", kind="rename_items",
+                                     mapping=dict(zip(self.responses.columns, new_names))), new_object, name)
 
-    def rename_person(self, old, new):
+    def rename_person(self, old, new, new_object=False, name=None):
         """
-        Rename a single person (in the responses and the exogenous data). Rebuilds and records as rename_item().
+        Rename a single person (in the responses, the exogenous data and every result), in place, as rename_item().
         """
         if old not in set(self.person_names):
             warnings.warn(f"Old person name {old!r} not found in data.", UserWarning, stacklevel=2)
@@ -1729,12 +1885,11 @@ class Rasch:
         if new in set(self.person_names):
             warnings.warn("New person name is a duplicate of an existing person name.", UserWarning, stacklevel=2)
             return
-        self._edit(dict(method="rename_person", kind="rename_persons", mapping={old: new}))
+        return self._rename(dict(method="rename_person", kind="rename_persons", mapping={old: new}), new_object, name)
 
-    def rename_persons_all(self, new_names):
+    def rename_persons_all(self, new_names, new_object=False, name=None):
         """
-        Rename all persons at once (new names in the order of self.person_names). Rebuilds and records as
-        rename_item().
+        Rename all persons at once (new names in the order of self.person_names), in place, as rename_item().
         """
         if len(new_names) != len(set(new_names)):
             warnings.warn("List of new person names contains duplicates.", UserWarning, stacklevel=2)
@@ -1747,8 +1902,8 @@ class Rasch:
         elif not all(isinstance(name, str) for name in new_names):
             warnings.warn("Person names must be strings.", UserWarning, stacklevel=2)
         else:
-            self._edit(dict(method="rename_persons_all", kind="rename_persons",
-                            mapping=dict(zip(self.person_names, new_names))))
+            return self._rename(dict(method="rename_persons_all", kind="rename_persons",
+                                     mapping=dict(zip(self.person_names, new_names))), new_object, name)
 
     # ------------------------------------------------------------------------------ dropping and deleting
     def drop_items(self, items, new_object=False, name=None):
@@ -1775,10 +1930,17 @@ class Rasch:
 
     def drop_persons(self, persons, new_object=False, name=None):
         """
-        Remove persons from the data (for MFRM, all their ratings): a person name, a list of names, or a boolean
-        Series indexed by person (True = remove), e.g. self.exogenous['Country'] != 'UK'. Rebuilds as
-        drop_items(), with new_object and name as there. The removed persons are listed in dropped_persons;
-        undo_drop_persons() brings them back.
+        Remove persons from the data (for MFRM, all their ratings): a person name, a list of names, or a boolean Series
+        indexed by person (True = remove), e.g. self.exogenous['Country'] != 'UK'. The removed persons are listed in
+        dropped_persons; undo_drop_persons() brings them back.
+
+        new_object=False (default): the object itself is rebuilt from its data with the same constructor settings, as
+        for cleaning the data before analysis; if it was calibrated, its calibration and all results are cleared, with
+        one UserWarning. new_object=True, on a calibrated object: the edited data go to a new object of the same class,
+        stored in self.derived under name (default 'drop_persons_1', 'drop_persons_2', ...) with .parent, .derived_name
+        and .derivation (the list of edits made to it), and returned; this object and its results are unchanged. On an
+        object not yet calibrated there is nothing to keep, so new_object=True edits it in place: further edits to a new
+        object accumulate in it until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """
@@ -1788,10 +1950,18 @@ class Rasch:
 
     def delete_responses(self, cells, new_object=False, name=None):
         """
-        Set single responses to missing: a cell (person, item) - for MFRM (facet element, person, item) - a list
-        of cells, or a boolean DataFrame shaped like the responses (True = delete). Persons or items left with no
-        responses are removed as on creation. Rebuilds as drop_items(), with new_object and name as there. The
-        deleted cells are listed in deleted_responses; undo_delete_responses() restores them.
+        Set single responses to missing: a cell (person, item) - for MFRM (facet element, person, item) - a list of
+        cells, or a boolean DataFrame shaped like the responses (True = delete). Persons or items left with no responses
+        are removed as on creation. The deleted cells are listed in deleted_responses; undo_delete_responses() restores
+        them.
+
+        new_object=False (default): the object itself is rebuilt from its data with the same constructor settings, as
+        for cleaning the data before analysis; if it was calibrated, its calibration and all results are cleared, with
+        one UserWarning. new_object=True, on a calibrated object: the edited data go to a new object of the same class,
+        stored in self.derived under name (default 'delete_responses_1', 'delete_responses_2', ...) with .parent,
+        .derived_name and .derivation (the list of edits made to it), and returned; this object and its results are
+        unchanged. On an object not yet calibrated there is nothing to keep, so new_object=True edits it in place:
+        further edits to a new object accumulate in it until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """
@@ -1802,9 +1972,16 @@ class Rasch:
     # ------------------------------------------------------------------------------ scoring
     def reverse_score(self, items, new_object=False, name=None):
         """
-        Reverse the scoring of items (reverse-keyed items): each response x becomes the item's maximum score
-        minus x. Reversing an item twice restores it. Rebuilds as drop_items(), with new_object and name as
-        there. The items currently reversed are listed in reversed_items.
+        Reverse the scoring of items (reverse-keyed items): each response x becomes the item's maximum score minus x.
+        Reversing an item twice restores the original order. The items currently reversed are listed in reversed_items.
+
+        new_object=False (default): the object itself is rebuilt from its data with the same constructor settings, as
+        for cleaning the data before analysis; if it was calibrated, its calibration and all results are cleared, with
+        one UserWarning. new_object=True, on a calibrated object: the edited data go to a new object of the same class,
+        stored in self.derived under name (default 'reverse_score_1', 'reverse_score_2', ...) with .parent,
+        .derived_name and .derivation (the list of edits made to it), and returned; this object and its results are
+        unchanged. On an object not yet calibrated there is nothing to keep, so new_object=True edits it in place:
+        further edits to a new object accumulate in it until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """
@@ -1825,14 +2002,22 @@ class Rasch:
         if getattr(self, "model", None) == "SLM":
             raise ValueError(f"{method}(): dichotomous items cannot be rescored.")
         src = self._edit_source()
+        maxs = self._max_dict()
         for i, mp in maps.items():
             observed = set(int(x) for x in pd.unique(src[i].dropna()))
             keys = sorted(mp)
             if not all(isinstance(k, (int, np.integer)) and isinstance(v, (int, np.integer)) for k, v in mp.items()):
                 raise ValueError(f"{method}(): mapping for {i!r} must map integer scores to integer scores.")
-            if observed - set(keys):
-                raise ValueError(f"{method}(): mapping for {i!r} leaves observed scores unmapped: "
-                                 f"{sorted(observed - set(keys))}.")
+            possible = set(range(maxs[i] + 1)) | observed
+            low = min(observed) if observed else 0
+            needed = {k for k in possible if k >= low}   # scores below the lowest observed may be left out (data scored 1-4)
+            if needed - set(keys):
+                raise ValueError(f"{method}(): mapping for {i!r} (maximum score {maxs[i]}) leaves scores unmapped: "
+                                 f"{sorted(needed - set(keys))}.")
+            if set(keys) - possible:
+                raise ValueError(f"{method}(): mapping for {i!r} maps scores above its maximum score {maxs[i]}: "
+                                 f"{sorted(set(keys) - possible)}. Items with different maximum scores need their "
+                                 "own mappings ({item: {old: new}}).")
             vals = [mp[k] for k in keys]
             if any(b < a for a, b in zip(vals, vals[1:])):
                 raise ValueError(f"{method}(): mapping for {i!r} must keep the order of the scores (use "
@@ -1849,23 +2034,25 @@ class Rasch:
                     "with the same mapping. To rescore some items only, use PCM (with scale_groups= for shared "
                     "scales)."
                 )
-        sg = getattr(self, "scale_groups", None) or {}
-        for g, members in sg.items():
-            done = [i for i in members if i in maps]
-            if done and (len(done) != len(members) or any(maps[i] != maps[done[0]] for i in done)):
-                raise ValueError(
-                    f"{method}(): items {done} belong to scale group {g!r}, whose items must share a maximum "
-                    "score: rescore all its items with the same mapping (groups=...)."
-                )
 
     def rescore(self, items=None, mapping=None, groups=None, new_object=False, name=None):
         """
-        Rescore items: mapping {old score: new score} for every listed item, or {item: {old: new}}. A mapping
-        must cover the observed scores, keep their order and give new scores 0, 1, 2, ... with no gaps; maximum
-        scores update automatically. With neither items nor groups, every item is rescored. RSM and MFRM: every item, with the same mapping. PCM with scale groups
-        (after calibrate(scale_groups=...)): groups= names scale groups whose items are all rescored, and a
-        group's items must be rescored together. Not for SLM. Rebuilds as drop_items(), with new_object and name
-        as there. The mappings are listed in rescored_items.
+        Rescore items: mapping {old score: new score} for every listed item, or {item: {old: new}}. A mapping must
+        cover every score from the item's lowest observed score to its maximum score (and none above it), keep their
+        order and give new scores 0, 1, 2, ... with no gaps; maximum scores update automatically. With neither items
+        nor groups, every item is rescored. RSM and MFRM (one rating scale) override this as rescore(mapping), every
+        item with the same mapping. PCM with scale groups (after calibrate(scale_groups=...)): groups= names scale
+        groups whose items are all rescored. Scale groups are a calibration setting, cleared with the calibration,
+        so any item can be rescored on its own; a later calibrate(scale_groups=...) raises ValueError for a group
+        whose items no longer share a maximum score. Not for SLM. The mappings are listed in rescored_items.
+
+        new_object=False (default): the object itself is rebuilt from its data with the same constructor settings, as
+        for cleaning the data before analysis; if it was calibrated, its calibration and all results are cleared, with
+        one UserWarning. new_object=True, on a calibrated object: the edited data go to a new object of the same class,
+        stored in self.derived under name (default 'rescore_1', 'rescore_2', ...) with .parent, .derived_name and
+        .derivation (the list of edits made to it), and returned; this object and its results are unchanged. On an
+        object not yet calibrated there is nothing to keep, so new_object=True edits it in place: further edits to a new
+        object accumulate in it until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """
@@ -1888,9 +2075,18 @@ class Rasch:
 
     def collapse_categories(self, items=None, categories=None, groups=None, new_object=False, name=None):
         """
-        Merge adjacent score categories: categories a tuple of adjacent scores, e.g. (1, 2), or a list of such
-        tuples; each tuple becomes its lowest score and the scores above are renumbered. Shorthand for
-        rescore(), with the same rules (items=, groups=, new_object, name).
+        Merge adjacent score categories: categories a tuple of adjacent scores, e.g. (1, 2), or a list of such tuples;
+        each tuple becomes its lowest score and the scores above are renumbered. items= and groups= select the items as
+        in rescore(): with neither, every item; RSM and MFRM override this as collapse_categories(categories); PCM: groups= names scale groups (after
+        calibrate(scale_groups=...)) whose items are all collapsed. Not for SLM. The mappings are listed in rescored_items.
+
+        new_object=False (default): the object itself is rebuilt from its data with the same constructor settings, as
+        for cleaning the data before analysis; if it was calibrated, its calibration and all results are cleared, with
+        one UserWarning. new_object=True, on a calibrated object: the edited data go to a new object of the same class,
+        stored in self.derived under name (default 'collapse_categories_1', 'collapse_categories_2', ...) with .parent,
+        .derived_name and .derivation (the list of edits made to it), and returned; this object and its results are
+        unchanged. On an object not yet calibrated there is nothing to keep, so new_object=True edits it in place:
+        further edits to a new object accumulate in it until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """
@@ -1925,16 +2121,23 @@ class Rasch:
         return self._edit(dict(method="collapse_categories", kind="rescore", categories=merges, mapping=maps),
                           new_object, name)
 
-    def combine_items(self, groups, new_object=False, name=None):
+    def combine_items(self, groups, new_object=False, name=None, missing="any"):
         """
-        Combine items into super-items (testlets): groups {new item name: [items]}; each super-item's response is
-        the sum of its items' responses (missing if any of them is missing) and its maximum score the sum of
-        theirs, placed where its first item was. Combining is a common way of handling local dependence within a
-        set, but the sum of dependent items is not in general a partial credit item, so the dependence becomes misfit
-        of the super-item rather than disappearing; superitem_test() measures it. The result is a PCM: on PCM the
-        edit is as drop_items() (with new_object and name as there); on SLM and RSM it always makes a new PCM
-        object, stored in self.derived and returned. Not available for MFRM. The groups are listed in
-        combined_items.
+        Combine items into super-items (testlets): groups {new item name: [items]}. Each super-item's response is the
+        sum of its items' responses, its maximum score is the sum of theirs, and it is placed where its first item was.
+        missing='any' (default): the super-item is missing if any of its items is missing; missing='all': only if all
+        are, otherwise the sum of the responses present. Combining is a common way of handling local dependence within a
+        set, but the sum of dependent items is not in general a partial credit item, so the dependence becomes misfit of
+        the super-item rather than disappearing; superitem_test() measures it. The groups are listed in combined_items.
+        Not available for MFRM.
+
+        The result is a PCM. On PCM, new_object=False (default): the object itself is rebuilt from its data with the
+        same constructor settings; if it was calibrated, its calibration and all results are cleared, with one
+        UserWarning. new_object=True, on a calibrated object: the edited data go to a new object, stored in self.derived
+        under name (default 'combine_items_1', 'combine_items_2', ...) with .parent, .derived_name and .derivation (the
+        list of edits made to it), and returned; this object and its results are unchanged. On an object not yet
+        calibrated, new_object=True edits it in place. On SLM and RSM the method always makes a new PCM object, stored
+        and returned in the same way, and new_object is ignored.
 
         Returns the object edited (self, or the new object).
         """
@@ -1943,6 +2146,8 @@ class Rasch:
         src = self._edit_source()
         if not isinstance(groups, dict) or not groups:
             raise ValueError("combine_items(): groups must be a dict {new item name: [items]}.")
+        if missing not in ("any", "all"):
+            raise ValueError("combine_items(): missing must be 'any' or 'all'.")
         seen = []
         for new, items in groups.items():
             items = self._resolve_names(items, src.columns, "items", "combine_items")
@@ -1958,22 +2163,32 @@ class Rasch:
         from raschpy.pcm import PCM
 
         force = getattr(self, "model", None) != "PCM"
-        return self._edit(dict(method="combine_items", groups=groups), new_object, name, cls=PCM, force_new=force)
+        step = dict(method="combine_items", groups=groups)
+        if missing == "all":
+            step["missing"] = "all"
+        return self._edit(step, new_object, name, cls=PCM, force_new=force)
 
     # ------------------------------------------------------------------------------ DIF resolution, covariates
-    def resolve_dif(self, items, covariate, new_object=False, name=None, missing_label="missing", min_responses=20):
+    def resolve_dif(self, items, covariate, new_object=False, name=None, missing_label="missing", min_responses=100):
         """
-        Resolve DIF by splitting items into one copy per group of a covariate in the exogenous data: the copy
-        "Item_3 [Female]" holds the responses of persons in the group Female to Item_3 and is missing for
-        everyone else. Persons with no value for the covariate form a group of their own (copy
-        "Item_3 [missing]", label set by missing_label), so none of their responses is lost. The other items
-        are unchanged, so they link the groups. Rebuilds as drop_items() (PCM: each copy keeps its item's maximum
-        score), with new_object and name as there.
+        Resolve DIF by splitting items into one copy per group of a covariate in the exogenous data: the copy "Item_3
+        [Female]" holds the responses of persons in the group Female to Item_3 and is missing for everyone else (PCM:
+        each copy keeps its item's maximum score). Persons with no value for the covariate form a group of their own
+        (copy "Item_3 [missing]", label set by missing_label), so none of their responses is lost. The other items are
+        unchanged, so they link the groups.
 
-        items: an item name or a list of them, all split by the same covariate. min_responses: one UserWarning
-        names any copy with fewer responses than this (its estimate is poorly determined). The splits are
-        recorded in resolved_items (item -> covariate and copies); dif_test() on the same covariate leaves the
-        copies out, as each is answered by one group only.
+        items: an item name or a list of them, all split by the same covariate. min_responses: one UserWarning names any
+        copy with fewer responses than this (its estimate is poorly determined). The splits are recorded in
+        resolved_items (item -> covariate and copies); dif_test() on the same covariate leaves the copies out, as each
+        is answered by one group only.
+
+        new_object=False (default): the object itself is rebuilt from its data with the same constructor settings, as
+        for cleaning the data before analysis; if it was calibrated, its calibration and all results are cleared, with
+        one UserWarning. new_object=True, on a calibrated object: the edited data go to a new object of the same class,
+        stored in self.derived under name (default 'resolve_dif_1', 'resolve_dif_2', ...) with .parent, .derived_name
+        and .derivation (the list of edits made to it), and returned; this object and its results are unchanged. On an
+        object not yet calibrated there is nothing to keep, so new_object=True edits it in place: further edits to a new
+        object accumulate in it until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """
@@ -2055,9 +2270,17 @@ class Rasch:
     # ------------------------------------------------------------------------------ undo
     def undo_edits(self, edits=1, new_object=False, name=None):
         """
-        Undo edits: an integer n undoes the last n, a list of positions in self.edits undoes those, 'all' undoes
-        every edit (back to the data the object was created from). The object is rebuilt from original_data with
-        the remaining edits (needs keep_original_data=True). new_object and name as in drop_items().
+        Undo edits: an integer n undoes the last n, a list of positions in self.edits undoes those, 'all' undoes every
+        edit (back to the data the object was created from).
+
+        The object is rebuilt from original_data with all the other edits re-applied, so it needs
+        keep_original_data=True; undoing renames that are the last edits is done in place instead, keeping the
+        calibration and results, as the renames themselves. new_object=False (default): the object itself is rebuilt; if it was calibrated, its
+        calibration and all results are cleared, with one UserWarning. new_object=True, on a calibrated object: the
+        edited data go to a new object of the same class, stored in self.derived under name (default 'undo_edits_1',
+        'undo_edits_2', ...) with .parent, .derived_name and .derivation (the list of edits made to it), and returned;
+        this object and its results are unchanged. On an object not yet calibrated there is nothing to keep, so
+        new_object=True edits it in place: further edits to a new object accumulate in it until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """
@@ -2074,6 +2297,20 @@ class Rasch:
             if bad:
                 raise ValueError(f"undo_edits(): positions not in self.edits: {bad}.")
             keep = [e for i, e in enumerate(hist) if i not in pos]
+        undone = hist[len(keep):]
+        if (not new_object and hist[: len(keep)] == keep and undone
+                and all(e.get("kind") in ("rename_items", "rename_persons", "rename_facet_elements") for e in undone)):
+            # the last edits are renames: undone in place, with the inverse mappings, so the results are kept
+            for e in reversed(undone):
+                inverse = {v: k for k, v in e["mapping"].items()}
+                for k, v in list(self.__dict__.items()):
+                    if k not in _RENAME_EXCLUDE:
+                        self.__dict__[k] = _relabel(v, inverse, suffix_kind=e["kind"] == "rename_items",
+                                                    protect=frozenset(self._name_sets()[e["kind"]]) - set(inverse))
+            self.edits = list(keep)
+            if "derivation" in self.__dict__:
+                self.derivation = list(self.derivation) + [dict(method="undo_edits", undone=edits)]
+            return self
         return self._edit(dict(method="undo_edits", undone=edits), new_object, name, edits=keep)
 
     def _undo_from(self, kind_key, names, method, new_object, name, what, init_drop_ok=False):
@@ -2101,8 +2338,16 @@ class Rasch:
 
     def undo_drop_items(self, items, new_object=False, name=None):
         """
-        Bring back items removed by drop_items() (a name or a list), keeping the other edits. Rebuilds from
-        original_data (needs keep_original_data=True); new_object and name as in drop_items().
+        Bring back items removed by drop_items() (a name or a list), keeping the other edits.
+
+        The object is rebuilt from original_data with all the other edits re-applied, so it needs
+        keep_original_data=True. new_object=False (default): the object itself is rebuilt; if it was calibrated, its
+        calibration and all results are cleared, with one UserWarning. new_object=True, on a calibrated object: the
+        edited data go to a new object of the same class, stored in self.derived under name (default
+        'undo_drop_items_1', 'undo_drop_items_2', ...) with .parent, .derived_name and .derivation (the list of edits
+        made to it), and returned; this object and its results are unchanged. On an object not yet calibrated there is
+        nothing to keep, so new_object=True edits it in place: further edits to a new object accumulate in it until it
+        is calibrated.
 
         Returns the object edited (self, or the new object).
         """
@@ -2111,8 +2356,16 @@ class Rasch:
 
     def undo_drop_persons(self, persons, new_object=False, name=None):
         """
-        Bring back persons removed by drop_persons() (a name or a list), keeping the other edits. Rebuilds as
-        undo_drop_items().
+        Bring back persons removed by drop_persons() (a name or a list), keeping the other edits.
+
+        The object is rebuilt from original_data with all the other edits re-applied, so it needs
+        keep_original_data=True. new_object=False (default): the object itself is rebuilt; if it was calibrated, its
+        calibration and all results are cleared, with one UserWarning. new_object=True, on a calibrated object: the
+        edited data go to a new object of the same class, stored in self.derived under name (default
+        'undo_drop_persons_1', 'undo_drop_persons_2', ...) with .parent, .derived_name and .derivation (the list of
+        edits made to it), and returned; this object and its results are unchanged. On an object not yet calibrated
+        there is nothing to keep, so new_object=True edits it in place: further edits to a new object accumulate in it
+        until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """
@@ -2121,8 +2374,17 @@ class Rasch:
 
     def undo_delete_responses(self, cells, new_object=False, name=None):
         """
-        Restore responses deleted by delete_responses(): a cell, a list of cells or a boolean DataFrame, as there.
-        Rebuilds as undo_drop_items().
+        Restore responses deleted by delete_responses(): a cell (person, item) - for MFRM (facet element, person, item)
+        - a list of cells or a boolean DataFrame shaped like the responses (True = restore), keeping the other edits.
+
+        The object is rebuilt from original_data with all the other edits re-applied, so it needs
+        keep_original_data=True. new_object=False (default): the object itself is rebuilt; if it was calibrated, its
+        calibration and all results are cleared, with one UserWarning. new_object=True, on a calibrated object: the
+        edited data go to a new object of the same class, stored in self.derived under name (default
+        'undo_delete_responses_1', 'undo_delete_responses_2', ...) with .parent, .derived_name and .derivation (the list
+        of edits made to it), and returned; this object and its results are unchanged. On an object not yet calibrated
+        there is nothing to keep, so new_object=True edits it in place: further edits to a new object accumulate in it
+        until it is calibrated.
 
         Returns the object edited (self, or the new object).
         """

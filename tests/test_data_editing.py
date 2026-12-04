@@ -149,11 +149,33 @@ def test_scoring_edits():
         m.rescore("Item_2", {0: 1, 1: 0, 2: 1, 3: 2})
     with pytest.raises(ValueError, match="no gaps"):
         m.rescore("Item_2", {0: 0, 1: 2, 2: 2, 3: 3})
+    # mappings are checked against each item's maximum score, not only its observed scores
+    with pytest.raises(ValueError, match="above its maximum score 2"):
+        m.rescore(["Item_1", "Item_2"], {0: 0, 1: 0, 2: 1, 3: 1})
+    with pytest.raises(ValueError, match=r"maximum score 3\) leaves scores unmapped: \[3\]"):
+        m.rescore("Item_2", {0: 0, 1: 0, 2: 1})
+    lo = rp.PCM(pd.DataFrame(np.random.default_rng(1).integers(1, 5, (200, 5)), columns=[f"Item_{k}" for k in range(1, 6)]))
+    # data scored 1-4: score 0 unobserved, may be left out
+    lo.rescore(mapping={1: 0, 2: 1, 3: 2, 4: 3})
+    assert set(lo.max_score_vector) == {3}
+    m.rescore(mapping={"Item_1": {0: 0, 1: 0, 2: 1}, "Item_2": {0: 0, 1: 0, 2: 1, 3: 1}})
+    assert m.max_score_vector["Item_1"] == 1 and m.max_score_vector["Item_2"] == 1
     r = rp.RSM(S.RSM_Sim(6, 200, 3, seed=3), validate=False)
-    with pytest.raises(ValueError, match="one rating scale"):
-        r.rescore("Item_1", {0: 0, 1: 1, 2: 1, 3: 2})
-    r.rescore(mapping={0: 0, 1: 1, 2: 1, 3: 2})
+    # RSM (and MFRM) have one rating scale: no items= or groups=, and no per-item {item: {old: new}} mapping
+    with pytest.raises(TypeError):
+        r.rescore(items="Item_1", mapping={0: 0, 1: 1, 2: 1, 3: 2})
+    with pytest.raises(ValueError, match="give one mapping"):
+        r.rescore({c: {0: 0, 1: 1, 2: 1, 3: 2} for c in r.responses.columns})  # no per-item form, even if identical
+    r.rescore({0: 0, 1: 1, 2: 1, 3: 2})
     assert r.max_score == 2
+    r.collapse_categories((1, 2))
+    assert r.max_score == 1
+    mf = rp.MFRM(S.MFRM_Sim(no_of_items=4, no_of_persons=100, no_of_facet_elements=3, max_score=4, seed=1).responses,
+                 max_score=4, validate=False)
+    with pytest.raises(TypeError):
+        mf.collapse_categories(items="Item_1", categories=(1, 2))
+    mf.collapse_categories((1, 2))
+    assert mf.max_score == 3
     s = rp.SLM(S.SLM_Sim(6, 100, seed=1), validate=False)
     with pytest.raises(ValueError, match="dichotomous"):
         s.rescore(mapping={0: 0, 1: 1})
@@ -172,6 +194,21 @@ def test_combine_items():
     with pytest.raises(ValueError, match="not available for MFRM"):
         rp.MFRM(S.MFRM_Sim(4, 60, 3, 2, model="global", seed=1), max_score=2, validate=False).combine_items(
             {"T": ["Item_1", "Item_2"]})
+
+
+def test_combine_items_missing():
+    d = S.SLM_Sim(10, 300, seed=2).responses.astype(float)
+    d.iloc[0, 0] = np.nan
+    d.iloc[1, [0, 1, 2]] = np.nan
+    s = rp.SLM(d, validate=False)
+    g = {"T1": ["Item_1", "Item_2", "Item_3"]}
+    t_any = s.combine_items(g).responses["T1"]
+    t_all = s.combine_items(g, missing="all").responses["T1"]
+    assert np.isnan(t_any.iloc[0]) and t_all.iloc[0] == d.iloc[0, 1:3].sum()
+    assert np.isnan(t_any.iloc[1]) and np.isnan(t_all.iloc[1])
+    pd.testing.assert_series_equal(t_any.iloc[2:], t_all.iloc[2:])
+    with pytest.raises(ValueError, match="'any' or 'all'"):
+        s.combine_items(g, missing="some")
 
 
 def test_set_exogenous_and_boolean_selection():

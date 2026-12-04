@@ -455,7 +455,7 @@ def test_unused_category_mixed_reproduces_the_single_fit(kind, models, estimatio
                                    atol=1e-5)
     if kind == "middle" and estimation != "cml":
         fit = mixed._rcl_fits["mixed"]
-        assert fit["split"] == [0, 1, 2] and len(fit["fixed"]) == 3  # every width touches category 2
+        assert fit["split"] == [] and fit["fixed"] == []  # the thin-width ridge sets the widths next to category 2
 
 
 @pytest.mark.parametrize("kind, estimation", [("top", "cml"), ("middle", "cml"), ("rater", "cp-full-rcl"),
@@ -483,18 +483,23 @@ def test_unused_category_mixed_se_and_no_data_match_the_single_fit(kind, estimat
 
 
 def test_unused_middle_category_rcl_se_and_warning():
-    """'cp-full-rcl' with an unused middle category: the widths next to it are set by the empty-category rule, so
-    they and the thresholds they place have NaN SEs; one warning names them, and the effects the data inform have
-    finite SEs."""
+    """'cp-full-rcl' with an unused middle category: the thin-width ridge sets the widths next to it, so they and the
+    thresholds either side have the SE the ridge allows (no_data_se='posterior') or NaN ('nan'); one warning names
+    them, and the effects the data inform have finite SEs."""
     mixed = rp.MFRM(_unused_data("middle"), max_score=4, validate=False)
     mixed.calibrate(model="mixed", rater_models=["thresholds", "bivector", "items", "matrix", "global", "centrality"],
                     anchors=["Rater_5"])
-    with pytest.warns(UserWarning, match="empty-category rule"):
+    with pytest.warns(UserWarning, match="width ridge sets them"):
         mixed.std_errors(model="mixed")
-    assert np.isnan(list(mixed.cat_width_se_mixed.values())).all()
-    assert mixed.threshold_se_mixed.isna().all() and np.isfinite(mixed.item_se_mixed).all()
-    assert mixed.no_data_parameters["mixed"]["shared"] == {"widths": [1, 2, 3], "thresholds": [1, 2, 3, 4]}
+    assert np.isfinite(list(mixed.cat_width_se_mixed.values())).all()
+    assert np.isfinite(mixed.threshold_se_mixed).all() and np.isfinite(mixed.item_se_mixed).all()
+    assert mixed.no_data_parameters["mixed"]["shared"] == {"widths": [1, 2, 3], "thresholds": [2, 3], "kind": "ridge"}
     assert np.isfinite(mixed.global_effect_se_mixed).all()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        mixed.std_errors(model="mixed", no_data_se="nan")
+    assert np.isnan(list(mixed.cat_width_se_mixed.values())).all()
+    assert mixed.threshold_se_mixed.iloc[[1, 2]].isna().all() and mixed.threshold_se_mixed.iloc[[0, 3]].notna().all()
 
 
 def test_unused_categories_argument_for_mixed():
@@ -532,13 +537,13 @@ def test_drf_leaves_out_thresholds_next_to_a_category_no_one_used(kind, df):
 
 
 def test_per_rater_selection_with_an_unused_middle_category():
-    """The selection's fits keep the widths next to the unused category fixed: the composite penalty counts only
-    the fitted coordinates."""
+    """With an unused middle category the selection's fits run, the thin-width ridge setting the widths next to it
+    (none held fixed)."""
     X = _unused_data("middle", N=200)
     m = rp.MFRM(X, max_score=4, validate=False)
     tab = m.per_rater_model_selection(anchors=["Rater_5"], estimation="cp-full-rcl",
                                       candidate_models=["global", "items", "thresholds"])
-    assert tab["Representation"].notna().all() and m._rcl_fits["mixed"]["split"] == [0, 1, 2]
+    assert tab["Representation"].notna().all() and m._rcl_fits["mixed"]["split"] == []
 
 
 def _null_data(kind, N=300, seed=3):
@@ -607,14 +612,13 @@ def test_unused_categories_null_mixed_downstream():
 
 
 def test_cml_null_fit_from_far_out_starting_thresholds():
-    """Categories 1 and 2 unused: the CML search starts from the cp-full-rcl thresholds, which are far out next to
-    the unused categories, so the likelihood is almost flat along one direction and Newton-Raphson's step there is
-    enormous. No such step increases the likelihood, so none is taken; L-BFGS continues and Newton-Raphson finishes,
-    and the fit reaches the maximum."""
+    """Categories 1 and 2 unused: the CML 'null' fit starts from the cp-full-rcl thresholds and reaches the maximum
+    (until v2.1.0 those starts were far out next to the unused categories, set by RSM's empty-category rule, and the
+    fit needed L-BFGS before Newton-Raphson; the thin-width ridge now gives starts Newton-Raphson finishes from)."""
     X = _null_data("run")
     single = rp.MFRM(X, max_score=4, validate=False)
     single.calibrate(model="global", estimation="cml", unused_categories="null")
-    assert single.convergence["converged"] and single.convergence["solver"] == "lbfgs+newton"
+    assert single.convergence["converged"] and single.convergence["solver"] in ("newton", "lbfgs+newton")
     stretch = rp.MFRM(X, max_score=4, validate=False)
     stretch.calibrate(model="centrality", estimation="cml", unused_categories="null")
     # centrality nests global: its maximum is at least global's
