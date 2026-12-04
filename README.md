@@ -738,13 +738,6 @@ pcm.undo_drop_items('Item_7')                         # anything deleted can be 
 pcm.undo_edits('all')                                 # or every edit undone
 ```
 
-### DIF by ability group
-
-```python
-pcm.dif_test(split='score', split_prop=1/3)          # DIF between the top and bottom thirds
-pcm.dif_difference_plot(highlight=['Item_1', 'Item_2', 'Item_3'])   # its shape shows the kind of dependence
-```
-
 ### Category diagnostics
 
 ```python
