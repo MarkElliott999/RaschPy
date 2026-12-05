@@ -18,7 +18,7 @@ object:
     {"$cat": {"codes", "categories", "ordered"}}         a categorical column
     {"$na": true}, {"$datetime": iso}                    pandas' missing value; a datetime
     {"$ns": {...}}                                       a types.SimpleNamespace
-    {"$slice": [start, stop, step]}
+    {"$slice": [start, stop, step]}, {"$pyrange": [start, stop, step]}   a slice; a built-in range
     {"$sparse": {...}}                                   a scipy sparse matrix
     {"$obj": "module.Class", "state": {...}, "id": n}    a RaschPy object (a model, sub-model or helper)
     {"$ref": n}                                          a RaschPy object already stored (shared references)
@@ -116,6 +116,8 @@ class _Writer:
             return {"$ns": self.enc(vars(v), path)}
         if isinstance(v, slice):
             return {"$slice": [self.enc(v.start, path), self.enc(v.stop, path), self.enc(v.step, path)]}
+        if type(v) is range:  # e.g. positions in scale_groups= (a pandas RangeIndex is "$range")
+            return {"$pyrange": [v.start, v.stop, v.step]}
         if isinstance(v, datetime.datetime):
             return {"$datetime": v.isoformat()}
         if isinstance(v, np.random.Generator):
@@ -289,6 +291,8 @@ class _Reader:
             return types.SimpleNamespace(**self.dec(v["$ns"]))
         if tag == "$slice":
             return slice(*[self.dec(x) for x in v["$slice"]])
+        if tag == "$pyrange":
+            return range(*[int(x) for x in v["$pyrange"]])
         if tag == "$datetime":
             return datetime.datetime.fromisoformat(v["$datetime"])
         if tag == "$na":

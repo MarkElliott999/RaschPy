@@ -1145,11 +1145,16 @@ class PCM(Rasch):
         if scale_groups is None:
             return None
         names = list(self.item_names)
-        Kv = self.max_score_vector.reindex(names)
         if isinstance(scale_groups, _ResolvedScaleGroups):  # a refit: keep what is present
             present = set(names)
             out = {g: [n for n in items if n in present] for g, items in scale_groups.items()}
             return {g: items for g, items in out.items() if items} or None
+        return self._resolve_scale_groups(scale_groups, names, self.max_score_vector.reindex(names), stacklevel=5)
+
+    @staticmethod
+    def _resolve_scale_groups(scale_groups, names, Kv, stacklevel=4, sim=False):
+        """The checks of _parse_scale_groups for item names `names` and maximum scores `Kv` (a Series indexed by
+        item); shared with PCM_Sim(scale_groups=) (sim=True words the one-item-group messages for a simulation)."""
         if isinstance(scale_groups, str):
             if scale_groups != "max_score":
                 raise ValueError(
@@ -1244,24 +1249,27 @@ class PCM(Rasch):
                 f"scale_groups: group name(s) {', '.join(map(str, clash))} are also names of items outside the group; "
                 f"tables label items in no group by their own names, so choose other group names."
             )
-        return self._drop_single_item_groups(groups, stacklevel=4)
+        return PCM._drop_single_item_groups(groups, stacklevel=stacklevel, sim=sim)
 
     @staticmethod
-    def _drop_single_item_groups(groups, stacklevel=3, after=""):
+    def _drop_single_item_groups(groups, stacklevel=3, after="", sim=False):
         """scale_groups without its groups of one item (each such item is then in no group, fitted as in PCM),
         with a UserWarning naming them; a ValueError if no group has two or more items (the fit would be PCM)."""
         single = [g for g, items in groups.items() if len(items) == 1]
         kept = {g: items for g, items in groups.items() if len(items) > 1}
         if not kept:
             raise ValueError(
-                f"scale_groups: no scale group has more than one item{after}, so the fit would be PCM: calibrate "
+                f"scale_groups: no scale group has more than one item{after}, so the simulation would be PCM: "
+                f"simulate without scale_groups."
+                if sim
+                else f"scale_groups: no scale group has more than one item{after}, so the fit would be PCM: calibrate "
                 f"without scale_groups."
             )
         if single:
             warnings.warn(
                 f"scale_groups: {len(single)} group(s) with one item{after} "
                 f"({', '.join(map(str, single[:10]))}{' ...' if len(single) > 10 else ''}): a group of one item "
-                f"is not a shared scale, so its item is in no group, fitted as in PCM.",
+                f"is not a shared scale, so its item is in no group, {'simulated' if sim else 'fitted'} as in PCM.",
                 UserWarning,
                 stacklevel=stacklevel,
             )

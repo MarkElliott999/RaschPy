@@ -606,6 +606,13 @@ data = sim.responses   # pandas DataFrame
 sim = PCM_Sim(no_of_items=6, no_of_persons=300, max_score_vector=[3, 3, 3, 4, 4, 4])
 data = sim.responses   # pandas DataFrame
 
+# Grouped rating scales: the items in each group share their thresholds; pass the groups to calibrate()
+from raschpy import PCM
+sim = PCM_Sim(no_of_items=8, no_of_persons=300, max_score_vector=[3] * 8,
+              scale_groups={'A': range(0, 4), 'B': range(4, 8)})
+pcm = PCM(sim)
+pcm.calibrate(scale_groups=pcm.generating.scale_groups)
+
 sim = MFRM_Sim_Global(no_of_items=6, no_of_persons=200, no_of_facet_elements=4, max_score=3)
 data = sim.responses   # (Rater, Person) MultiIndex DataFrame
 

@@ -43,9 +43,13 @@ class PCM_Sim(Rasch_Sim):
         Custom person measures. Length must equal no_of_persons.
     manual_items : array-like or None, default None
         Custom item difficulties. Length must equal no_of_items.
-    manual_thresholds : list of array-like or None, default None
-        Custom per-item threshold vectors. Must be a list of no_of_items
-        arrays, each of length max_score_vector[i] and summing to 0.
+    manual_thresholds : list of array-like, dict or None, default None
+        Custom centred threshold vectors. A list of no_of_items arrays, one
+        per item, each of length max_score_vector[i] and summing to 0; with
+        scale_groups, the items in a group must be given the same thresholds.
+        Or a dict with one array per scale group and per item in no group,
+        keyed by group name or item name (without scale_groups, one per
+        item).
     manual_person_names : list of str or None, default None
         Custom person labels. If None, labels are 'Person_1', 'Person_2', etc.
     manual_item_names : list of str or None, default None
@@ -65,6 +69,20 @@ class PCM_Sim(Rasch_Sim):
         responses missing. Both use the same random draws, so observed scores
         are identical and the missing patterns differ only in the few cells
         nearest the cut-off; seeded results are reproducible either way.
+    scale_groups : None, 'max_score', dict or pandas.Series, default None
+        Grouped rating scales: the items in each group share the same set of
+        centred thresholds, with only item locations varying; items in no
+        group have their own thresholds, as in PCM. Given as for
+        PCM.calibrate(scale_groups=): 'max_score' (one group per maximum
+        score), a dict, group name -> items, each a list of item names and/or
+        positions given as range or slice objects (0-based, end excluded, as
+        iloc), or a pandas Series, item -> group name (NaN: no group). Items
+        in a group must have the same maximum score. Random thresholds are
+        drawn once per group. A group of one item is dropped with a
+        UserWarning (its item is in no group). The groups are stored in
+        self.scale_groups, to be passed to PCM.calibrate(scale_groups=...)
+        (e.g. scale_groups=pcm.generating.scale_groups); they are not used
+        by default.
 
     Attributes set
     --------------
@@ -81,6 +99,11 @@ class PCM_Sim(Rasch_Sim):
     thresholds_uncentred : pandas.DataFrame
         Uncentred (absolute) thresholds, items x threshold index, NaN-padded
         beyond each item's max score.
+    scale_groups : dict or None
+        Group name -> item names, in item order (None without scale_groups).
+    scale_group_thresholds : pandas.DataFrame or None
+        Each group's shared centred thresholds, groups x threshold index
+        (None without scale_groups).
     cat_probs : dict
         {cat: DataFrame} of category probabilities used for simulation.
     person_names : list of str
@@ -113,6 +136,7 @@ class PCM_Sim(Rasch_Sim):
         manual_item_names=None,
         seed=None,
         missing_method="bernoulli",
+        scale_groups=None,
     ):
         """
         Instantiate and run a PCM simulation.
@@ -204,16 +228,29 @@ class PCM_Sim(Rasch_Sim):
             {item: int(ms) for item, ms in zip(self.item_names, self.max_score_vector)}
         )
 
+        self.scale_groups = None
+        if scale_groups is not None:
+            from raschpy.pcm import PCM
+
+            self.scale_groups = PCM._resolve_scale_groups(
+                scale_groups, list(self.item_names), self.max_score_vector, stacklevel=3, sim=True
+            )
+        group_of = {n: g for g, items in (self.scale_groups or {}).items() for n in items}
+
         if manual_thresholds is None:
 
-            category_widths = {
-                item: self._rng.uniform(
-                    self.max_disorder,
-                    2 * self.category_base - self.max_disorder,
-                    max_score - 1,
-                )
-                for item, max_score in zip(self.item_names, self.max_score_vector)
-            }
+            # one draw per scale group (shared by its items) and per item in no group
+            drawn = {}
+            category_widths = {}
+            for item, max_score in zip(self.item_names, self.max_score_vector):
+                key = ("group", group_of[item]) if item in group_of else ("item", item)
+                if key not in drawn:
+                    drawn[key] = self._rng.uniform(
+                        self.max_disorder,
+                        2 * self.category_base - self.max_disorder,
+                        max_score - 1,
+                    )
+                category_widths[item] = drawn[key]
 
             thr_dict = {
                 item: np.array(
@@ -229,6 +266,23 @@ class PCM_Sim(Rasch_Sim):
                 thr_dict[item] -= np.mean(thr_dict[item])
 
         else:
+            if isinstance(manual_thresholds, dict):
+                expected = list(self.scale_groups or {}) + [
+                    n for n in self.item_names if n not in group_of
+                ]
+                missing_keys = [k for k in expected if k not in manual_thresholds]
+                unknown = [k for k in manual_thresholds if k not in expected]
+                if missing_keys or unknown:
+                    raise ValueError(
+                        "manual_thresholds as a dict needs one set of thresholds per scale group and per item in "
+                        "no group, keyed by group or item name"
+                        + (f"; missing: {', '.join(map(str, missing_keys))}" if missing_keys else "")
+                        + (f"; not a group or an item in no group: {', '.join(map(str, unknown))}" if unknown else "")
+                        + "."
+                    )
+                manual_thresholds = [
+                    manual_thresholds[group_of.get(n, n)] for n in self.item_names
+                ]
             assert (
                 len(manual_thresholds) == self.no_of_items
             ), "No of sets of manual thresholds must match number of items."
@@ -246,9 +300,18 @@ class PCM_Sim(Rasch_Sim):
                 )
 
             thr_dict = {
-                item: np.array(thresholds)
+                item: np.array(thresholds, dtype=float)
                 for item, thresholds in zip(self.item_names, manual_thresholds)
             }
+            for g, items in (self.scale_groups or {}).items():
+                differ = [n for n in items[1:] if not np.allclose(thr_dict[n], thr_dict[items[0]])]
+                if differ:
+                    raise ValueError(
+                        f"manual_thresholds: the items in scale group {g!r} share their thresholds, but "
+                        f"{', '.join(map(str, differ))} {'differs' if len(differ) == 1 else 'differ'} from {items[0]}. Give one "
+                        f"set per group, e.g. as a "
+                        f"dict keyed by group name."
+                    )
 
         # thresholds as NaN-padded DataFrame (items × threshold indices)
         max_len = max(len(thr_dict[item]) for item in self.item_names)
@@ -259,6 +322,13 @@ class PCM_Sim(Rasch_Sim):
             row[: len(arr)] = arr
             thr_rows[item] = row
         self.thresholds = pd.DataFrame(thr_rows).T
+        self.scale_group_thresholds = (
+            None
+            if self.scale_groups is None
+            else pd.DataFrame(
+                {g: self.thresholds.loc[items[0]] for g, items in self.scale_groups.items()}
+            ).T.dropna(axis=1, how="all")
+        )
 
         unc_dict = {item: thr_dict[item] + self.items[item] for item in self.item_names}
 
