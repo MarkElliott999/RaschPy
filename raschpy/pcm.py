@@ -875,10 +875,10 @@ class PCM(Rasch):
             every item in a group there is no ridge.
         scale_groups : None, 'max_score', dict or pandas.Series, default None
             Grouped rating scales (estimation='cml' or 'cp-full-rcl'): the
-            items in a group share their centred thresholds (one threshold
-            pattern per group, each item keeping its own location); items in
-            no group keep their own thresholds, as in PCM. All items in one
-            group is the rating scale model. 'max_score': one group per
+            items in each group share the same set of centred thresholds,
+            with only item locations varying; items in no group have their
+            own thresholds, as in PCM. All items in one group is the rating
+            scale model. 'max_score': one group per
             maximum score, named 'Max score 2', 'Max score 3', .... A dict,
             group name -> items, each a list of item names and/or positions
             given as range or slice objects (0-based, end excluded, as iloc:
