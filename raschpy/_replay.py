@@ -33,8 +33,19 @@ _state = threading.local()
 _last_time = [0]
 
 # calls that only draw or write files; a tidy script leaves them out unless they also stored results
-OUTPUT_PREFIXES = ("icc", "iic", "tcc", "crcs", "threshold_ccs", "wright_map", "std_residuals_hist",
-                   "std_residuals_plot", "plot_", "save_stats", "save_residuals")
+OUTPUT_PREFIXES = (
+    "icc",
+    "iic",
+    "tcc",
+    "crcs",
+    "threshold_ccs",
+    "wright_map",
+    "std_residuals_hist",
+    "std_residuals_plot",
+    "plot_",
+    "save_stats",
+    "save_residuals",
+)
 _NOT_LOGGED = {"save"}
 
 
@@ -91,9 +102,18 @@ def _logged(f, name):
             passed = dict(sorted(passed.items(), key=lambda kv: order.index(kv[0])))
         # *args / **kwargs parameters keep their own names (a tuple and a dict)
         # the constructor's data are not copied here: the object's original_data serves (below)
-        record = dict(time=_now(), method=name, seed=seed, ok=True, error=None, added=[],
-                      args={k: (v if name == "__init__" and k == "responses" else _copy_arg(v))
-                            for k, v in passed.items()})
+        record = dict(
+            time=_now(),
+            method=name,
+            seed=seed,
+            ok=True,
+            error=None,
+            added=[],
+            args={
+                k: (v if name == "__init__" and k == "responses" else _copy_arg(v))
+                for k, v in passed.items()
+            },
+        )
         before = set(vars(self))
         _state.depth = 1
         caught = []
@@ -116,14 +136,23 @@ def _logged(f, name):
                     if isinstance(record["args"].get("responses"), pd.DataFrame):
                         # one copy of the data: original_data, or none (keep_original_data=False)
                         orig = self.__dict__.get("original_data")
-                        record["args"]["responses"] = orig if orig is not None else _OwnData()
+                        record["args"]["responses"] = (
+                            orig if orig is not None else _OwnData()
+                        )
             if log is not None and log.get("owner") is self:
                 record["added"] = sorted(set(vars(self)) - before - {"_call_log"})
                 log["calls"].append(record)
         # an object returned by the call and made inside it (e.g. drop_items(new_object=True)) starts its own log
-        if (out is not None and out is not self and _is_raschpy(out) and hasattr(out, "__dict__")
-                and getattr(type(out).__init__, "_rp_logged", False) and "_call_log" not in out.__dict__
-                and log is not None and log.get("owner") is self):
+        if (
+            out is not None
+            and out is not self
+            and _is_raschpy(out)
+            and hasattr(out, "__dict__")
+            and getattr(type(out).__init__, "_rp_logged", False)
+            and "_call_log" not in out.__dict__
+            and log is not None
+            and log.get("owner") is self
+        ):
             out._call_log = {"owner": out, "calls": []}
             record["returned"] = out
         return out
@@ -155,7 +184,11 @@ def _literal(v):
         if any(p is None for p in parts):
             return None
         body = ", ".join(parts)
-        return f"[{body}]" if type(v) is list else (f"({body},)" if len(parts) == 1 else f"({body})")
+        return (
+            f"[{body}]"
+            if type(v) is list
+            else (f"({body},)" if len(parts) == 1 else f"({body})")
+        )
     if type(v) is dict:
         keys = [_literal(k) for k in v]
         vals = [_literal(x) for x in v.values()]
@@ -198,8 +231,10 @@ def build(obj, path, full=False):
     from raschpy import _io
 
     if not _owns_log(obj):
-        raise ValueError("save(script=True): this object has no call log (it was not made by a call to a RaschPy "
-                         "class, e.g. it was made inside RaschPy or loaded from a file saved before v2.1.0).")
+        raise ValueError(
+            "save(script=True): this object has no call log (it was not made by a call to a RaschPy "
+            "class, e.g. it was made inside RaschPy or loaded from a file saved before v2.1.0)."
+        )
     path = pathlib.Path(path)
     stem = path.with_suffix("")
     script, inputs_file = stem.with_suffix(".py"), pathlib.Path(f"{stem}_inputs.rpyz")
@@ -209,7 +244,12 @@ def build(obj, path, full=False):
     def var(o):
         if id(o) not in names:
             base = type(o).__name__.lower()
-            same = [v for v in names.values() if v == base or (v.startswith(base + "_") and v[len(base) + 1:].isdigit())]
+            same = [
+                v
+                for v in names.values()
+                if v == base
+                or (v.startswith(base + "_") and v[len(base) + 1 :].isdigit())
+            ]
             n = base if not same else f"{base}_{len(same) + 1}"
             names[id(o)] = n
             objects.append(o)
@@ -261,9 +301,13 @@ def build(obj, path, full=False):
             for v in rec["args"].values():
                 if _is_raschpy(v) and _owns_log(v):
                     last_use[id(v)] = t
-        calls = [(t, o, rec) for t, o, rec in calls
-                 if rec["ok"] and (id(o) in tree or t < last_use.get(id(o), 0))
-                 and not (_is_output(rec["method"]) and not rec["added"])]
+        calls = [
+            (t, o, rec)
+            for t, o, rec in calls
+            if rec["ok"]
+            and (id(o) in tree or t < last_use.get(id(o), 0))
+            and not (_is_output(rec["method"]) and not rec["added"])
+        ]
 
     for t, o, rec in calls:
         args = []
@@ -277,13 +321,16 @@ def build(obj, path, full=False):
                 args += [f"{kk}={src(x, f'{label}_{kk}')}" for kk, x in v.items()]
                 continue
             args.append(f"{k}={src(v, label)}")
-        call = (f"{names[id(o)]} = {_public_name(type(o))}({', '.join(args)})" if rec["method"] == "__init__"
-                else f"{names[id(o)]}.{rec['method']}({', '.join(args)})")
+        call = (
+            f"{names[id(o)]} = {_public_name(type(o))}({', '.join(args)})"
+            if rec["method"] == "__init__"
+            else f"{names[id(o)]}.{rec['method']}({', '.join(args)})"
+        )
         r = rec.get("returned")
         if r is not None and id(r) in names:
             call = f"{names[id(r)]} = {call}"
         when = datetime.datetime.fromtimestamp(t / 1e9).isoformat(timespec="seconds")
-        note = f"  # seed drawn for seed=None" if rec["seed"] is not None else ""
+        note = "  # seed drawn for seed=None" if rec["seed"] is not None else ""
         if not rec["ok"]:
             lines.append(f"# {when} failed ({rec['error']}):")
             lines.append("# " + call)
@@ -296,8 +343,10 @@ def build(obj, path, full=False):
     if inputs:
         _io.save_value(inputs, inputs_file)
         digest = hashlib.sha256(inputs_file.read_bytes()).hexdigest()
-    versions = (f"RaschPy {raschpy.__version__}, numpy {np.__version__}, pandas {pd.__version__}"
-                + _scipy_version())
+    versions = (
+        f"RaschPy {raschpy.__version__}, numpy {np.__version__}, pandas {pd.__version__}"
+        + _scipy_version()
+    )
     head = [
         '"""',
         f"Replays the RaschPy calls that built {path.name} ({'every call, in order' if full else 'tidy'}).",
@@ -306,30 +355,64 @@ def build(obj, path, full=False):
         "recorded. Seeds drawn for seed=None are written out, so the replay draws the same random numbers.",
     ]
     if inputs:
-        head += [f"Tables, arrays and other inputs are read from {inputs_file.name} (sha256 {digest}).", ]
+        head += [
+            f"Tables, arrays and other inputs are read from {inputs_file.name} (sha256 {digest}).",
+        ]
     if own_data:
-        head += [f"{', '.join(own_data)}: made with keep_original_data=False, so the script starts from that object's",
-                 "data as it is now (after validation and its last in-place edit), not from the data first passed."]
+        head += [
+            f"{', '.join(own_data)}: made with keep_original_data=False, so the script starts from that object's",
+            "data as it is now (after validation and its last in-place edit), not from the data first passed.",
+        ]
     if obj is not root:
         head += [f"The saved object is {names[id(obj)]}, made from {names[id(root)]}."]
-    head += ['"""', "import hashlib", "import pathlib", "import warnings", "", "import raschpy as rp", ""]
-    head += [f'if rp.__version__ != "{raschpy.__version__}":',
-             f'    warnings.warn(f"written by RaschPy {raschpy.__version__}; running {{rp.__version__}}, so results '
-             f'may differ")']
+    head += [
+        '"""',
+        "import hashlib",
+        "import pathlib",
+        "import warnings",
+        "",
+        "import raschpy as rp",
+        "",
+    ]
+    head += [
+        f'if rp.__version__ != "{raschpy.__version__}":',
+        f'    warnings.warn(f"written by RaschPy {raschpy.__version__}; running {{rp.__version__}}, so results '
+        f'may differ")',
+    ]
     if inputs:
-        head += [f'_inputs = pathlib.Path(__file__).with_name("{inputs_file.name}")',
-                 f'if hashlib.sha256(_inputs.read_bytes()).hexdigest() != "{digest}":',
-                 f'    warnings.warn("{inputs_file.name} has changed since this script was written")',
-                 "inputs = rp.load(_inputs)"]
+        head += [
+            f'_inputs = pathlib.Path(__file__).with_name("{inputs_file.name}")',
+            f'if hashlib.sha256(_inputs.read_bytes()).hexdigest() != "{digest}":',
+            f'    warnings.warn("{inputs_file.name} has changed since this script was written")',
+            "inputs = rp.load(_inputs)",
+        ]
     head.append("")
     script.write_text("\n".join(head + lines) + "\n")
     return str(script)
 
 
-_EDITS = {"drop_items", "drop_persons", "drop_facet_elements", "resolve_dif", "delete_responses", "reverse_score",
-          "rescore", "collapse_categories", "combine_items", "undo_edits", "undo_drop_items", "undo_drop_persons",
-          "undo_drop_facet_elements", "undo_delete_responses", "rename_item", "rename_items_all", "rename_person",
-          "rename_persons_all", "rename_facet_element", "rename_facet_elements_all"}
+_EDITS = {
+    "drop_items",
+    "drop_persons",
+    "drop_facet_elements",
+    "resolve_dif",
+    "delete_responses",
+    "reverse_score",
+    "rescore",
+    "collapse_categories",
+    "combine_items",
+    "undo_edits",
+    "undo_drop_items",
+    "undo_drop_persons",
+    "undo_drop_facet_elements",
+    "undo_delete_responses",
+    "rename_item",
+    "rename_items_all",
+    "rename_person",
+    "rename_persons_all",
+    "rename_facet_element",
+    "rename_facet_elements_all",
+}
 
 
 def _uses_own_data(o):
@@ -341,8 +424,14 @@ def _own_data_records(o):
     """The calls to replay for an object made with keep_original_data=False: a constructor on its own current
     data (after its last in-place edit) and the calls after that edit."""
     calls = o._call_log["calls"]
-    last = max([i for i, r in enumerate(calls)
-                if r["ok"] and r["method"] in _EDITS and r.get("returned") is None], default=0)
+    last = max(
+        [
+            i
+            for i, r in enumerate(calls)
+            if r["ok"] and r["method"] in _EDITS and r.get("returned") is None
+        ],
+        default=0,
+    )
     early = [r for r in calls[: last + 1] if r.get("returned") is not None]
     if early and last:
         raise ValueError(
@@ -355,7 +444,7 @@ def _own_data_records(o):
     args.update(o._state_kwargs(o._state_now(), type(o)))
     args["keep_original_data"] = False
     first = dict(calls[0], args=args, added=[])
-    return [first] + list(calls[last + 1:])
+    return [first] + list(calls[last + 1 :])
 
 
 @functools.lru_cache(maxsize=None)
@@ -367,8 +456,11 @@ def _signature(cls, method):
 def _var_kinds(o, method):
     """{name: '*' or '**'} for the method's *args / **kwargs parameters."""
     sig = _signature(type(o), method)
-    return {n: ("*" if p.kind is p.VAR_POSITIONAL else "**") for n, p in sig.parameters.items()
-            if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)}
+    return {
+        n: ("*" if p.kind is p.VAR_POSITIONAL else "**")
+        for n, p in sig.parameters.items()
+        if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
+    }
 
 
 def _scipy_version():
@@ -382,7 +474,8 @@ def _scipy_version():
 
 def summary(obj):
     """A JSON-ready summary of obj's call log for the .rpyz manifest (searchable without loading the object):
-    time, class, method, arguments (literals as Python source, others by type and shape), seed, ok, error."""
+    time, class, method, arguments (literals as Python source, others by type and shape), seed, ok, error.
+    """
     if not _owns_log(obj):
         return None
     out = []
@@ -391,9 +484,19 @@ def summary(obj):
         for k, v in rec["args"].items():
             lit = _literal(v)
             args[k] = lit if lit is not None else _describe(v)
-        out.append(dict(time=datetime.datetime.fromtimestamp(rec["time"] / 1e9).isoformat(timespec="seconds"),
-                        cls=type(obj).__name__, method=rec["method"], args=args, seed=rec["seed"], ok=rec["ok"],
-                        error=rec["error"]))
+        out.append(
+            dict(
+                time=datetime.datetime.fromtimestamp(rec["time"] / 1e9).isoformat(
+                    timespec="seconds"
+                ),
+                cls=type(obj).__name__,
+                method=rec["method"],
+                args=args,
+                seed=rec["seed"],
+                ok=rec["ok"],
+                error=rec["error"],
+            )
+        )
     return out
 
 

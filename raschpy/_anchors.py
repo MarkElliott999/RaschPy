@@ -73,13 +73,20 @@ class AnchorSet:
     @property
     def adjusted(self):
         """Whether the set differs from the anchors as first given."""
-        return set(self.anchors) != set(self.original) or bool(self.cuts) or bool(self.pattern_free)
+        return (
+            set(self.anchors) != set(self.original)
+            or bool(self.cuts)
+            or bool(self.pattern_free)
+        )
 
     def _copy(self, anchors=None, cuts=None, entry=None, pattern_free=None):
-        return AnchorSet(self.anchors if anchors is None else anchors,
-                         self.cuts if cuts is None else cuts, self.original,
-                         self.log + ([entry] if entry else []),
-                         self.pattern_free if pattern_free is None else pattern_free)
+        return AnchorSet(
+            self.anchors if anchors is None else anchors,
+            self.cuts if cuts is None else cuts,
+            self.original,
+            self.log + ([entry] if entry else []),
+            self.pattern_free if pattern_free is None else pattern_free,
+        )
 
     def free_pattern(self, anchor, source="user", **evidence):
         """The anchor anchors through its global effect only, its pattern over items and thresholds free."""
@@ -87,23 +94,36 @@ class AnchorSet:
             raise ValueError(f"{anchor!r} is not in the anchor set {self.anchors}.")
         if anchor in self.pattern_free:
             raise ValueError(f"{anchor!r}'s pattern is already free.")
-        return self._copy(pattern_free=self.pattern_free + [anchor],
-                          entry=dict(action="free pattern", anchor=anchor, cell=None, source=source, **evidence))
+        return self._copy(
+            pattern_free=self.pattern_free + [anchor],
+            entry=dict(
+                action="free pattern",
+                anchor=anchor,
+                cell=None,
+                source=source,
+                **evidence,
+            ),
+        )
 
     def hold_pattern(self, anchor, source="user"):
         """Undo free_pattern: the anchor's pattern is held with the other anchors' again."""
         if anchor not in self.pattern_free:
             raise ValueError(f"{anchor!r}'s pattern is not free.")
-        return self._copy(pattern_free=[a for a in self.pattern_free if a != anchor],
-                          entry=dict(action="hold pattern", anchor=anchor, cell=None, source=source))
+        return self._copy(
+            pattern_free=[a for a in self.pattern_free if a != anchor],
+            entry=dict(action="hold pattern", anchor=anchor, cell=None, source=source),
+        )
 
     def drop(self, anchor, source="user", **evidence):
         if anchor not in self.anchors:
             raise ValueError(f"{anchor!r} is not in the anchor set {self.anchors}.")
         cuts = {a: c for a, c in self.cuts.items() if a != anchor}
-        return self._copy([a for a in self.anchors if a != anchor], cuts,
-                          dict(action="drop", anchor=anchor, cell=None, source=source, **evidence),
-                          [a for a in self.pattern_free if a != anchor])
+        return self._copy(
+            [a for a in self.anchors if a != anchor],
+            cuts,
+            dict(action="drop", anchor=anchor, cell=None, source=source, **evidence),
+            [a for a in self.pattern_free if a != anchor],
+        )
 
     def cut(self, anchor, cell, items, K, source="user", **evidence):
         if anchor not in self.anchors:
@@ -113,39 +133,63 @@ class AnchorSet:
             raise ValueError(f"{anchor!r} is already cut at {c[1]!r}.")
         cuts = {a: list(v) for a, v in self.cuts.items()}
         cuts.setdefault(anchor, []).append(c)
-        return self._copy(cuts=cuts, entry=dict(action="cut", anchor=anchor, cell=c[1], source=source, **evidence))
+        return self._copy(
+            cuts=cuts,
+            entry=dict(
+                action="cut", anchor=anchor, cell=c[1], source=source, **evidence
+            ),
+        )
 
     def restore(self, anchor, cell=None, items=None, K=None, source="user"):
         """Put a dropped anchor back (cell=None) or undo one cut."""
         if cell is None:
             if anchor in self.anchors:
                 raise ValueError(f"{anchor!r} is already an anchor.")
-            return self._copy(self.anchors + [anchor], entry=dict(action="restore", anchor=anchor, cell=None,
-                                                                  source=source))
+            return self._copy(
+                self.anchors + [anchor],
+                entry=dict(action="restore", anchor=anchor, cell=None, source=source),
+            )
         c = parse_cell(cell, items, K)
         if c not in self.cuts.get(anchor, []):
             raise ValueError(f"{anchor!r} is not cut at {c[1]!r}.")
-        cuts = {a: [x for x in v if not (a == anchor and x == c)] for a, v in self.cuts.items()}
-        return self._copy(cuts=cuts, entry=dict(action="restore", anchor=anchor, cell=c[1], source=source))
+        cuts = {
+            a: [x for x in v if not (a == anchor and x == c)]
+            for a, v in self.cuts.items()
+        }
+        return self._copy(
+            cuts=cuts,
+            entry=dict(action="restore", anchor=anchor, cell=c[1], source=source),
+        )
 
     def design_cuts(self, facets, items, K):
         """The cuts in MixedDesign's form: {anchor index: [('item', i) / ('threshold', h) / ('cell', i, h)]}."""
         facets, items = list(facets), list(items)
-        th = lambda lab: int(_THRESHOLD.match(lab).group(1)) - 1
+
+        def th(lab):
+            return int(_THRESHOLD.match(lab).group(1)) - 1
+
         out = {}
         for a, cells in self.cuts.items():
             if a not in facets:
                 continue
             out[facets.index(a)] = [
-                ("item", items.index(lab)) if kind == "item" else ("threshold", th(lab)) if kind == "threshold"
-                else ("cell", items.index(lab[0]), th(lab[1]))
+                (
+                    ("item", items.index(lab))
+                    if kind == "item"
+                    else (
+                        ("threshold", th(lab))
+                        if kind == "threshold"
+                        else ("cell", items.index(lab[0]), th(lab[1]))
+                    )
+                )
                 for kind, lab in cells
             ]
         return out
 
     def table(self, items, K):
         """True where the facet element is an anchor for that item / threshold (matrix-cell cuts are listed in
-        cuts, not here): rows the anchors as first given and any restored, columns the items then thresholds."""
+        cuts, not here): rows the anchors as first given and any restored, columns the items then thresholds.
+        """
         cols = list(items) + [threshold_label(k) for k in range(1, K + 1)]
         rows = list(dict.fromkeys(self.original + self.anchors))
         t = pd.DataFrame(False, index=rows, columns=cols)
@@ -158,13 +202,23 @@ class AnchorSet:
 
     def log_table(self):
         t = pd.DataFrame(self.log)
-        if "cell" in t:  # pandas 3 infers a string column, whose missing values are NaN: keep None for 'no cell'
-            t["cell"] = pd.Series([e.get("cell") for e in self.log], index=t.index, dtype=object)
+        if (
+            "cell" in t
+        ):  # pandas 3 infers a string column, whose missing values are NaN: keep None for 'no cell'
+            t["cell"] = pd.Series(
+                [e.get("cell") for e in self.log], index=t.index, dtype=object
+            )
         return t
 
     def __repr__(self):
-        cut = "; ".join(f"{a}: {', '.join(str(l) for _, l in c)}" for a, c in self.cuts.items())
+        cut = "; ".join(
+            f"{a}: {', '.join(str(l) for _, l in c)}" for a, c in self.cuts.items()
+        )
         dropped = [a for a in self.original if a not in self.anchors]
-        return (f"AnchorSet(anchors={self.anchors}" + (f", cut: {cut}" if cut else "")
-                + (f", pattern free: {self.pattern_free}" if self.pattern_free else "")
-                + (f", dropped: {dropped}" if dropped else "") + ")")
+        return (
+            f"AnchorSet(anchors={self.anchors}"
+            + (f", cut: {cut}" if cut else "")
+            + (f", pattern free: {self.pattern_free}" if self.pattern_free else "")
+            + (f", dropped: {dropped}" if dropped else "")
+            + ")"
+        )

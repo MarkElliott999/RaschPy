@@ -42,15 +42,21 @@ def _stretch_deltas(stretch_delta):
     if isinstance(stretch_delta, dict):
         unknown = set(stretch_delta) - {"items", "thresholds"}
         if unknown:
-            raise ValueError(f"stretch_delta: a number, or a dict with keys 'items' and/or 'thresholds' (a key left "
-                             f"out is 0); unknown keys {sorted(unknown)}.")
-        out = {"c": float(stretch_delta.get("items", 0.0)), "d": float(stretch_delta.get("thresholds", 0.0))}
+            raise ValueError(
+                f"stretch_delta: a number, or a dict with keys 'items' and/or 'thresholds' (a key left "
+                f"out is 0); unknown keys {sorted(unknown)}."
+            )
+        out = {
+            "c": float(stretch_delta.get("items", 0.0)),
+            "d": float(stretch_delta.get("thresholds", 0.0)),
+        }
     else:
         out = {"c": float(stretch_delta), "d": float(stretch_delta)}
     for k, v in out.items():
         if not np.isfinite(v) or v < 0:
             raise ValueError(f"stretch_delta must be >= 0, got {stretch_delta!r}.")
     return out
+
 
 def _se_correction_arg(func):
     """Decorator for a method with an se_correction= argument ('kauermann-carroll' or None): the method's tests use
@@ -66,7 +72,9 @@ def _se_correction_arg(func):
         bound.apply_defaults()
         se_correction = bound.arguments["se_correction"]
         if se_correction not in ("kauermann-carroll", None):
-            raise ValueError(f"se_correction must be 'kauermann-carroll' or None, got {se_correction!r}.")
+            raise ValueError(
+                f"se_correction must be 'kauermann-carroll' or None, got {se_correction!r}."
+            )
         missing = object()
         before = self.__dict__.get("_se_correction_opt", missing)
         self._se_correction_opt = se_correction
@@ -111,7 +119,12 @@ class MFRM(Rasch):
     # ------------------------------------------------------------------
     # per_rater_model_selection's tolerance defaults for test='LR' with 'cp-full-rcl', 'cpat-rcl' or 'cml' (delta and
     # delta_max in delta_units; stretch_delta a proportion); elsewhere the tolerances default to off
-    _TOL_DEFAULTS = {"delta": 0.1, "delta_max": 0.2, "stretch_delta": 0.1, "delta_measure": "either"}
+    _TOL_DEFAULTS = {
+        "delta": 0.1,
+        "delta_max": 0.2,
+        "stretch_delta": 0.1,
+        "delta_measure": "either",
+    }
 
     _MODELS = (
         "global",
@@ -143,8 +156,14 @@ class MFRM(Rasch):
     # response in many comparisons.
     _RIDGE_APPLIES = {
         "global_ridge": (
-            "global", "items", "thresholds", "bivector", "matrix",
-            "centrality", "pseudo_halo", "bistretch",
+            "global",
+            "items",
+            "thresholds",
+            "bivector",
+            "matrix",
+            "centrality",
+            "pseudo_halo",
+            "bistretch",
         ),
         "item_ridge": ("items", "bivector", "matrix"),
         "threshold_ridge": ("thresholds", "bivector", "matrix"),
@@ -327,14 +346,20 @@ class MFRM(Rasch):
         is stored."""
         if anchor:
             return getattr(self, f"anchor_items_{model}")
-        key = "matrix" if model == "mixed" and not hasattr(self, "items_mixed") else model
+        key = (
+            "matrix" if model == "mixed" and not hasattr(self, "items_mixed") else model
+        )
         return getattr(self, f"items_{key}", self.items)
 
     def _thresholds_for(self, model, anchor=False):
         """Thresholds from the given sub-model's calibration; see _items_for()."""
         if anchor:
             return getattr(self, f"anchor_thresholds_{model}")
-        key = "matrix" if model == "mixed" and not hasattr(self, "thresholds_mixed") else model
+        key = (
+            "matrix"
+            if model == "mixed" and not hasattr(self, "thresholds_mixed")
+            else model
+        )
         return getattr(self, f"thresholds_{key}", self.thresholds)
 
     def _item_se_for(self, model, kind="se", anchor=False):
@@ -342,7 +367,11 @@ class MFRM(Rasch):
         for the given sub-model; falls back to the unsuffixed (latest)
         attribute. None if absent."""
         prefix = "anchor_" if anchor else ""
-        key = "matrix" if model == "mixed" and not getattr(self, "_mixed_fit", False) else model
+        key = (
+            "matrix"
+            if model == "mixed" and not getattr(self, "_mixed_fit", False)
+            else model
+        )
         return getattr(
             self,
             f"{prefix}item_{kind}_{key}",
@@ -788,7 +817,9 @@ class MFRM(Rasch):
             # internal (bootstrap resamples): keep the facet element set fixed
             empty = []
         requested = [fe for fe in requested if fe not in empty]
-        self._init_drop_names = list(requested)  # removed by the constructor's drop_facet_elements (undoable)
+        self._init_drop_names = list(
+            requested
+        )  # removed by the constructor's drop_facet_elements (undoable)
         dropped = empty + requested
         if dropped:
             responses = responses[~responses.index.get_level_values(0).isin(dropped)]
@@ -1082,18 +1113,35 @@ class MFRM(Rasch):
         current = list(self.facet_names)
         if isinstance(which, str):
             if which not in ("thin", "extreme"):
-                raise ValueError(f"which must be 'thin', 'extreme' or a list of {self.facet_label_eg} names.")
-            pool = self.thin_facet_elements if which == "thin" else self.extreme_facet_elements
+                raise ValueError(
+                    f"which must be 'thin', 'extreme' or a list of {self.facet_label_eg} names."
+                )
+            pool = (
+                self.thin_facet_elements
+                if which == "thin"
+                else self.extreme_facet_elements
+            )
             names = [fe for fe in pool if fe in set(current)]
             if not names:
-                warnings.warn(f"drop_facet_elements({which!r}): no {self.facets_label} to remove.", UserWarning,
-                              stacklevel=2)
+                warnings.warn(
+                    f"drop_facet_elements({which!r}): no {self.facets_label} to remove.",
+                    UserWarning,
+                    stacklevel=2,
+                )
                 return self
             # a rule: say which were removed
-            warnings.warn(f"{self._facet_n(len(names))} removed ({which!r}): {names}.", UserWarning, stacklevel=2)
+            warnings.warn(
+                f"{self._facet_n(len(names))} removed ({which!r}): {names}.",
+                UserWarning,
+                stacklevel=2,
+            )
         else:
-            names = self._resolve_names(which, current, f"{self.facets_label}", "drop_facet_elements")
-        return self._edit(dict(method="drop_facet_elements", names=names), new_object, name)
+            names = self._resolve_names(
+                which, current, f"{self.facets_label}", "drop_facet_elements"
+            )
+        return self._edit(
+            dict(method="drop_facet_elements", names=names), new_object, name
+        )
 
     def undo_drop_facet_elements(self, which, new_object=False, name=None):
         """
@@ -1112,8 +1160,15 @@ class MFRM(Rasch):
 
         Returns the object edited (self, or the new object).
         """
-        return self._undo_from(("drop_facet_elements", "names"), self._as_list(which), "undo_drop_facet_elements",
-                               new_object, name, self.facets_label, init_drop_ok=True)
+        return self._undo_from(
+            ("drop_facet_elements", "names"),
+            self._as_list(which),
+            "undo_drop_facet_elements",
+            new_object,
+            name,
+            self.facets_label,
+            init_drop_ok=True,
+        )
 
     def rename_facet_element(self, old, new, new_object=False, name=None):
         """
@@ -1156,8 +1211,15 @@ class MFRM(Rasch):
                 stacklevel=2,
             )
         else:
-            return self._rename(dict(method="rename_facet_element", kind="rename_facet_elements", mapping={old: new}),
-                                new_object, name)
+            return self._rename(
+                dict(
+                    method="rename_facet_element",
+                    kind="rename_facet_elements",
+                    mapping={old: new},
+                ),
+                new_object,
+                name,
+            )
 
     def rename_facet_elements_all(self, new_names, new_object=False, name=None):
         """
@@ -1192,8 +1254,15 @@ class MFRM(Rasch):
                 stacklevel=2,
             )
         else:
-            return self._rename(dict(method="rename_facet_elements_all", kind="rename_facet_elements",
-                                     mapping=dict(zip(self.facet_names, new_names))), new_object, name)
+            return self._rename(
+                dict(
+                    method="rename_facet_elements_all",
+                    kind="rename_facet_elements",
+                    mapping=dict(zip(self.facet_names, new_names)),
+                ),
+                new_object,
+                name,
+            )
 
     # ------------------------------------------------------------------
     # Scalar probability functions (used in plots)
@@ -1249,7 +1318,12 @@ class MFRM(Rasch):
         if model in getattr(self, "_null_categories", {}):
             # unused_categories='null': the engine's marker rule (unused categories have probability zero)
             probs, _ = self._cat_probs_mfrm(
-                [person_location], [item], [facet_element], thresholds, model, facet_effects,
+                [person_location],
+                [item],
+                [facet_element],
+                thresholds,
+                model,
+                facet_effects,
                 item_locations=item_locations,
             )
             return float(probs[facet_element][category, 0, 0])
@@ -2487,14 +2561,19 @@ class MFRM(Rasch):
             # (_null_cell_thresholds); unused categories have probability zero
             null = self._null_categories[model]
             locs = self._items_for(model) if item_locations is None else item_locations
-            B = self._null_cell_thresholds(model, locs, thresholds, facet_effects, facet_elements, items)
+            B = self._null_cell_thresholds(
+                model, locs, thresholds, facet_effects, facet_elements, items
+            )
             ab = np.asarray(person_locations, dtype=float)
             used = null["used"]
             free = null["marks"] == 0
             result = {}
             for r_ix, facet_element in enumerate(facet_elements):
                 cum = np.concatenate(
-                    [np.zeros((1, B.shape[1])), np.cumsum(np.where(free[None, :], B[r_ix], 0.0), axis=1).T]
+                    [
+                        np.zeros((1, B.shape[1])),
+                        np.cumsum(np.where(free[None, :], B[r_ix], 0.0), axis=1).T,
+                    ]
                 )  # (K+1, I)
                 log_num = cats[:, None, None] * ab[None, :, None] - cum[:, None, :]
                 log_num[~used] = -np.inf
@@ -3457,10 +3536,16 @@ class MFRM(Rasch):
         """
         import copy
 
-        est = getattr(self, f"estimation_{model}", None) or getattr(self, "estimation", None)
+        est = getattr(self, f"estimation_{model}", None) or getattr(
+            self, "estimation", None
+        )
         if est not in ("cp-full-rcl", "cpat-rcl", "cml"):
             return None
-        parent = {"centrality": "thresholds", "pseudo_halo": "items", "bistretch": "bivector"}[model]
+        parent = {
+            "centrality": "thresholds",
+            "pseudo_halo": "items",
+            "bistretch": "bivector",
+        }[model]
         Psi_s = self._grid_influence(model)
         if Psi_s is None:
             return None
@@ -3476,24 +3561,41 @@ class MFRM(Rasch):
         D = (Psi_p - Psi_s).reshape(-1, R, I, K)
 
         def se(part):
-            return np.sqrt((part ** 2).sum(axis=0))
+            return np.sqrt((part**2).sum(axis=0))
 
         def frame(v, like):
             return pd.DataFrame(v, index=like.index, columns=like.columns)
 
         if model == "centrality":
             free_est = ref.facet_effects_thresholds
-            return {"thresholds": (free_est, self.facet_effects_centrality_full_vector,
-                                   frame(se(D.mean(axis=2)), free_est))}
+            return {
+                "thresholds": (
+                    free_est,
+                    self.facet_effects_centrality_full_vector,
+                    frame(se(D.mean(axis=2)), free_est),
+                )
+            }
         if model == "pseudo_halo":
             free_est = ref.facet_effects_items
-            return {"items": (free_est, self.facet_effects_pseudo_halo_full_vector,
-                              frame(se(D.mean(axis=3)), free_est))}
+            return {
+                "items": (
+                    free_est,
+                    self.facet_effects_pseudo_halo_full_vector,
+                    frame(se(D.mean(axis=3)), free_est),
+                )
+            }
         fi, ft = ref.facet_effects_bivector_items, ref.facet_effects_bivector_thresholds
         return {
-            "items": (fi, self.facet_effects_bistretch_items, frame(se(D.mean(axis=3)), fi)),
-            "thresholds": (ft, self.facet_effects_bistretch_thresholds,
-                           frame(se((D - D.mean(axis=3, keepdims=True)).mean(axis=2)), ft)),
+            "items": (
+                fi,
+                self.facet_effects_bistretch_items,
+                frame(se(D.mean(axis=3)), fi),
+            ),
+            "thresholds": (
+                ft,
+                self.facet_effects_bistretch_thresholds,
+                frame(se((D - D.mean(axis=3, keepdims=True)).mean(axis=2)), ft),
+            ),
         }
 
     def _get_divergence_inputs(self, model, anc):
@@ -3550,6 +3652,7 @@ class MFRM(Rasch):
             if model == "bistretch"
             else [f"{prefix}facet_effects_{parent}"]
         )
+
         def _free(obj, attr):
             # a pair-cpat stretch fit keeps its own parent stage's results;
             # otherwise the parent calibrated by _fit_divergence_parent
@@ -4474,7 +4577,9 @@ class MFRM(Rasch):
                 unused_categories=unused_categories,
             )
         if rater_models is not None or anchors is not None or selection is not None:
-            raise ValueError("rater_models, anchors and selection apply to model='mixed' only.")
+            raise ValueError(
+                "rater_models, anchors and selection apply to model='mixed' only."
+            )
         if model not in self._MODELS:
             raise ValueError(f"model must be one of {self._MODELS + ('mixed',)}")
         if estimation is None:
@@ -4496,29 +4601,32 @@ class MFRM(Rasch):
         self._clear_model_results(model)
         # this call's arguments, for refits that repeat it (global_fit(method='andersen')); a new dict, so
         # that a copy's calibrations (the stretch models' start) leave this object's alone
-        self._calibrate_args_by_model = {**getattr(self, "_calibrate_args_by_model", {}), model: {
-            k: v
-            for k, v in dict(
-                constant=constant,
-                threshold_constant=threshold_constant,
-                method=method,
-                matrix_power=matrix_power,
-                log_lik_tol=log_lik_tol,
-                matrix_marginals=matrix_marginals,
-                regression=regression,
-                robust=robust,
-                estimation=estimation,
-                global_ridge=global_ridge,
-                item_ridge=item_ridge,
-                threshold_ridge=threshold_ridge,
-                interaction_ridge=interaction_ridge,
-                stretch_ridge=stretch_ridge,
-                unused_categories=unused_categories,
-                solver=solver,
-                ridge=ridge,
-            ).items()
-            if v is not None
-        }}
+        self._calibrate_args_by_model = {
+            **getattr(self, "_calibrate_args_by_model", {}),
+            model: {
+                k: v
+                for k, v in dict(
+                    constant=constant,
+                    threshold_constant=threshold_constant,
+                    method=method,
+                    matrix_power=matrix_power,
+                    log_lik_tol=log_lik_tol,
+                    matrix_marginals=matrix_marginals,
+                    regression=regression,
+                    robust=robust,
+                    estimation=estimation,
+                    global_ridge=global_ridge,
+                    item_ridge=item_ridge,
+                    threshold_ridge=threshold_ridge,
+                    interaction_ridge=interaction_ridge,
+                    stretch_ridge=stretch_ridge,
+                    unused_categories=unused_categories,
+                    solver=solver,
+                    ridge=ridge,
+                ).items()
+                if v is not None
+            },
+        }
         _applies = dict(self._RIDGE_APPLIES)
         _reg = dict(
             global_ridge=global_ridge,
@@ -4561,7 +4669,10 @@ class MFRM(Rasch):
         if estimation != "cml":
             ignored += [
                 f"{name}={value!r}"
-                for name, value in (("unused_categories", unused_categories), ("solver", solver))
+                for name, value in (
+                    ("unused_categories", unused_categories),
+                    ("solver", solver),
+                )
                 if value is not None
             ]
         if estimation in ("cp-full-rcl", "cpat-rcl", "cml"):
@@ -4813,7 +4924,11 @@ class MFRM(Rasch):
         calibration, for refits on new objects (bootstrap resamples, group
         calibrations), keeping only those that apply to model."""
         if model == "mixed" and getattr(self, "_mixed_fit", False):
-            return {k: v for k, v in self._calibrate_args_by_model["mixed"].items() if v is not None}
+            return {
+                k: v
+                for k, v in self._calibrate_args_by_model["mixed"].items()
+                if v is not None
+            }
         kw = dict(estimation=getattr(self, "estimation", None))
         if getattr(self, "_legacy_ridge", False):
             applies = dict(
@@ -4876,7 +4991,9 @@ class MFRM(Rasch):
 
         Returns the object edited (self, or the new object).
         """
-        if isinstance(mapping, dict) and any(isinstance(v, dict) for v in mapping.values()):
+        if isinstance(mapping, dict) and any(
+            isinstance(v, dict) for v in mapping.values()
+        ):
             raise ValueError(
                 "rescore(): MFRM has one rating scale for all items, so give one mapping {old score: new score}, "
                 "applied to every item (use PCM for per-item mappings)."
@@ -4891,7 +5008,9 @@ class MFRM(Rasch):
 
         Returns the object edited (self, or the new object).
         """
-        return Rasch.collapse_categories(self, categories=categories, new_object=new_object, name=name)
+        return Rasch.collapse_categories(
+            self, categories=categories, new_object=new_object, name=name
+        )
 
     def _warn_outer_unused(self, cat_counts, estimation=None):
         """RSM's empty-category warning for unused score categories (bottom, middle or top) in a 'cp-full-rcl' or
@@ -4903,9 +5022,13 @@ class MFRM(Rasch):
         if not unused:
             return
         est = estimation or getattr(self, "estimation", None)
-        ns = SimpleNamespace(max_score=int(self.max_score), _empty_warning_estimation=est, estimation=est)
+        ns = SimpleNamespace(
+            max_score=int(self.max_score), _empty_warning_estimation=est, estimation=est
+        )
         RSM._warn_empty_categories(ns, unused)
-        self._unused_warned = set(getattr(self, "_unused_warned", ())) | set(ns._unused_warned)
+        self._unused_warned = set(getattr(self, "_unused_warned", ())) | set(
+            ns._unused_warned
+        )
 
     def _shipped_widths(self, item_locations, threshold_constant, estimation=None):
         """Category widths from RSM's CPAT threshold estimator (threshold_method='cpat-cl', with its
@@ -4917,7 +5040,9 @@ class MFRM(Rasch):
         stacked = self.responses.copy()
         stacked.index = [f"{r}|{p}" for r, p in stacked.index]
         pooled = RSM(stacked, max_score=self.max_score, validate=False)
-        pooled._empty_warning_estimation = estimation or getattr(self, "estimation", None)
+        pooled._empty_warning_estimation = estimation or getattr(
+            self, "estimation", None
+        )
         thr = pooled.threshold_set(
             item_locations.reindex(stacked.columns),
             constant=threshold_constant,
@@ -4944,7 +5069,8 @@ class MFRM(Rasch):
         full_patterns=True,
     ):
         """RCL calibration of one sub-model -- full pattern set (estimation='cp-full-rcl') or CPAT's patterns
-        ('cpat-rcl'); see calibrate(). ridge (deprecated) selects v1.4's whole-block penalty."""
+        ('cpat-rcl'); see calibrate(). ridge (deprecated) selects v1.4's whole-block penalty.
+        """
         import copy
         from raschpy import _rcl
 
@@ -4969,9 +5095,14 @@ class MFRM(Rasch):
             )
             w = self._resolve_ridge(model, given, self._RCL_RIDGE)
             global_ridge, item_ridge, threshold_ridge = (
-                w["global_ridge"], w["item_ridge"], w["threshold_ridge"]
+                w["global_ridge"],
+                w["item_ridge"],
+                w["threshold_ridge"],
             )
-            interaction_ridge, stretch_ridge = w["interaction_ridge"], w["stretch_ridge"]
+            interaction_ridge, stretch_ridge = (
+                w["interaction_ridge"],
+                w["stretch_ridge"],
+            )
             levels = {
                 "global": global_ridge,
                 "item": item_ridge or 0.0,
@@ -4993,7 +5124,9 @@ class MFRM(Rasch):
         # deprecated ridge= (v1.4) and cpat-rcl keep the constants.
         ridge_smoothing = full_patterns and not legacy and constant is None
         rcl_item_ridge, rcl_width_ridge = (
-            (self.RCL_ITEM_LOCATION_RIDGE, self.RCL_WIDTH_RIDGE) if ridge_smoothing else (0.0, 0.0)
+            (self.RCL_ITEM_LOCATION_RIDGE, self.RCL_WIDTH_RIDGE)
+            if ridge_smoothing
+            else (0.0, 0.0)
         )
         if ridge_smoothing:
             item_constant = facet_constant = 0.0
@@ -5019,7 +5152,11 @@ class MFRM(Rasch):
         rho = _rcl.width_ridges(counts[1], counts[2], K, exclude=split)
         totals = (counts[1] + counts[2]).sum(axis=(0, 2, 3))
         self._warn_no_information(
-            [k + 1 for k in range(K - 1) if totals[k] == 0 and not near_empty & {k, k + 1, k + 2}],
+            [
+                k + 1
+                for k in range(K - 1)
+                if totals[k] == 0 and not near_empty & {k, k + 1, k + 2}
+            ],
             stacklevel=5,
         )
         items_idx = self.responses.columns
@@ -5035,7 +5172,9 @@ class MFRM(Rasch):
                     model=model, estimation="pair-cpat", regression=regression
                 )
             # with one item the pair-cpat start has no item comparison (NaN); its centred location is 0
-            d0 = np.nan_to_num(start.items.reindex(items_idx).to_numpy(dtype=float), nan=0.0)
+            d0 = np.nan_to_num(
+                start.items.reindex(items_idx).to_numpy(dtype=float), nan=0.0
+            )
             t0 = np.asarray(start.thresholds, dtype=float)
             lam0 = (
                 getattr(start, f"lambda_{model}").reindex(facets).to_numpy(dtype=float)
@@ -5150,7 +5289,9 @@ class MFRM(Rasch):
             self.global_ridge = self.item_ridge = self.threshold_ridge = None
         else:
             self.global_ridge, self.item_ridge, self.threshold_ridge = (
-                global_ridge, item_ridge, threshold_ridge
+                global_ridge,
+                item_ridge,
+                threshold_ridge,
             )
         self.interaction_ridge = interaction_ridge if model == "matrix" else None
         self.stretch_ridge = stretch_ridge if model in _stretch else None
@@ -5218,7 +5359,9 @@ class MFRM(Rasch):
         # start: the cp-full-rcl fit with its default penalties (its data warnings are about that fit)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            self._calibrate_rcl(model, constant, threshold_constant, regression, full_patterns=True)
+            self._calibrate_rcl(
+                model, constant, threshold_constant, regression, full_patterns=True
+            )
         Xv, thr, _ = self._virtual_items(model)
         b0 = np.concatenate(thr)
         Ks = [K] * (R * I)
@@ -5227,7 +5370,9 @@ class MFRM(Rasch):
         Xi = np.where(obs, Xv, 0).astype(int)
         tot, mx = Xi.sum(1), obs.sum(1) * K
         contrib = (tot > 0) & (tot < mx)
-        unused = [k for k in range(K + 1) if not (obs[contrib] & (Xi[contrib] == k)).any()]
+        unused = [
+            k for k in range(K + 1) if not (obs[contrib] & (Xi[contrib] == k)).any()
+        ]
         null = None
         if unused and mode == "null":
             used = np.ones(K + 1, bool)
@@ -5263,23 +5408,34 @@ class MFRM(Rasch):
             Pw, ridge_widths = _rcl.width_ridge_rows(K, unused, p, tau_sl)
             Q += self.CML_WIDTH_RIDGE * Pw.T @ Pw
         if stretch:
-            Q[design.slices["lambda"], design.slices["lambda"]] += w["global_ridge"] * np.eye(R - 1)
+            Q[design.slices["lambda"], design.slices["lambda"]] += w[
+                "global_ridge"
+            ] * np.eye(R - 1)
             for name in ("omegaI", "omegaT"):
                 if name in design.slices:
                     sl = design.slices[name]
                     Q[sl, sl] += w["stretch_ridge"] * np.eye(sl.stop - sl.start)
             d0 = np.asarray(self.items.reindex(items_idx), float)
             t0 = np.asarray(self.thresholds, float)
-            lam0 = getattr(self, f"lambda_{model}").reindex(self.facet_names).to_numpy(float)
+            lam0 = (
+                getattr(self, f"lambda_{model}")
+                .reindex(self.facet_names)
+                .to_numpy(float)
+            )
             om = (
                 (np.ones(R), self.omega_centrality)
                 if model == "centrality"
-                else (self.omega_pseudo_halo, np.ones(R))
-                if model == "pseudo_halo"
-                else (self.omega_items_bistretch, self.omega_thresholds_bistretch)
+                else (
+                    (self.omega_pseudo_halo, np.ones(R))
+                    if model == "pseudo_halo"
+                    else (self.omega_items_bistretch, self.omega_thresholds_bistretch)
+                )
             )
             wI0, wT0 = (
-                np.asarray(o.reindex(self.facet_names) if hasattr(o, "reindex") else o, float) for o in om
+                np.asarray(
+                    o.reindex(self.facet_names) if hasattr(o, "reindex") else o, float
+                )
+                for o in om
             )
             theta0 = design.theta_from(d0, t0, lam0, wI0, wT0)
             if null is None:
@@ -5292,9 +5448,16 @@ class MFRM(Rasch):
                 # starting values whose summed thresholds or item locations are zero (e.g. when no two adjacent
                 # categories are both used, so cp-full-rcl has no comparisons), the stretch parameters do not change
                 # the likelihood and would be dropped as unidentified
-                ref = design.theta_from(np.linspace(-1.0, 1.0, I), np.linspace(-1.0, 1.0, K), lam0, wI0, wT0)
+                ref = design.theta_from(
+                    np.linspace(-1.0, 1.0, I), np.linspace(-1.0, 1.0, K), lam0, wI0, wT0
+                )
                 Vb = _rcl.identified_basis(
-                    np.vstack([Gc @ design.grid_jacobian(theta0), Gc @ design.grid_jacobian(ref)]),
+                    np.vstack(
+                        [
+                            Gc @ design.grid_jacobian(theta0),
+                            Gc @ design.grid_jacobian(ref),
+                        ]
+                    ),
                     np.tile(null["mult"], 2 * R * I),
                 )
                 fit_design = _rcl.MarkedDesign(design, null["marks"], null["G"], Vb)
@@ -5303,14 +5466,28 @@ class MFRM(Rasch):
             d, tau, lam, wI, wT = design.unpack(theta)
             self._store_stretch_effects(model, d, tau, lam, wI, wT)
             widths = np.diff(tau)
-            info = dict(iterations=fit["iterations"], converged=fit["converged"], solver="newton",
-                        hessians=fit["iterations"] + 1)
-            stored = dict(kind="cml-stretch", sm=fit_design, theta=fit["theta"],
-                          Q=Q if null is None else Vb.T @ Q @ Vb, X=Xv, info=fit["info"],
-                          hessian=fit["hessian"], split=[], fixed=[])
+            info = dict(
+                iterations=fit["iterations"],
+                converged=fit["converged"],
+                solver="newton",
+                hessians=fit["iterations"] + 1,
+            )
+            stored = dict(
+                kind="cml-stretch",
+                sm=fit_design,
+                theta=fit["theta"],
+                Q=Q if null is None else Vb.T @ Q @ Vb,
+                X=Xv,
+                info=fit["info"],
+                hessian=fit["hessian"],
+                split=[],
+                fixed=[],
+            )
             if null is not None:
                 s_grid = design.grid(theta) - d[None, :, None] - tau[None, None, :]
-                d, thr_null = self._store_null_effects(model, d, tau, s_grid, null, stretch=(lam, wI, wT))
+                d, thr_null = self._store_null_effects(
+                    model, d, tau, s_grid, null, stretch=(lam, wI, wT)
+                )
         else:
             Q += design.level_matrix()
             A = design.jacobian()
@@ -5318,8 +5495,17 @@ class MFRM(Rasch):
                 fit = _esf.fit_cml(Xv, A, b0, Ks, penalty=Q, solver=solver)
                 theta = fit["theta"]
                 d, widths = self._store_cell_effects(model, design, theta)
-                stored = dict(kind="cml-cell", cm=design, theta=theta, A=A, Q=Q, X=Xv, b=fit["b"],
-                              hessian=fit["hessian"], split=[])
+                stored = dict(
+                    kind="cml-cell",
+                    cm=design,
+                    theta=theta,
+                    A=A,
+                    Q=Q,
+                    X=Xv,
+                    b=fit["b"],
+                    hessian=fit["hessian"],
+                    split=[],
+                )
             else:
                 Gc = np.kron(np.eye(R * I), null["G"])
                 Aeff = Gc @ A
@@ -5327,15 +5513,33 @@ class MFRM(Rasch):
                 off = np.tile(np.where(null["marks"] == 0, 0.0, null["marks"]), R * I)
                 start = np.where(off == 0, Gc @ b0, off)
                 Ar, Qr = Aeff @ Vb, Vb.T @ Q @ Vb
-                fit = _esf.fit_cml(Xv, Ar, start, Ks, penalty=Qr, solver=solver, offset=off)
+                fit = _esf.fit_cml(
+                    Xv, Ar, start, Ks, penalty=Qr, solver=solver, offset=off
+                )
                 theta = Vb @ fit["theta"]
                 parts = design.parts(theta)
-                d, thr_null = self._store_null_effects(model, parts["delta"], parts["tau"], parts["s"], null)
+                d, thr_null = self._store_null_effects(
+                    model, parts["delta"], parts["tau"], parts["s"], null
+                )
                 widths = None
-                stored = dict(kind="cml-cell", cm=design, theta=fit["theta"], A=Ar, Q=Qr, X=Xv, b=fit["b"],
-                              hessian=fit["hessian"], split=[], V=Vb)
-            info = dict(iterations=fit["iterations"], converged=fit["converged"], solver=fit["solver"],
-                        hessians=fit["hessians"])
+                stored = dict(
+                    kind="cml-cell",
+                    cm=design,
+                    theta=fit["theta"],
+                    A=Ar,
+                    Q=Qr,
+                    X=Xv,
+                    b=fit["b"],
+                    hessian=fit["hessian"],
+                    split=[],
+                    V=Vb,
+                )
+            info = dict(
+                iterations=fit["iterations"],
+                converged=fit["converged"],
+                solver=fit["solver"],
+                hessians=fit["hessians"],
+            )
         if null is not None:
             stored["null"] = null
             stored["V"] = Vb
@@ -5358,8 +5562,13 @@ class MFRM(Rasch):
         self.ridge, self._legacy_ridge = None, False
         for name, value in w.items():
             setattr(self, name, value)
-        self._cml_unused_categories_arg, self._cml_solver_arg = unused_categories, solver
-        self.cml_unused_categories = {"all items": [int(k) for k in unused]} if unused else {}
+        self._cml_unused_categories_arg, self._cml_solver_arg = (
+            unused_categories,
+            solver,
+        )
+        self.cml_unused_categories = (
+            {"all items": [int(k) for k in unused]} if unused else {}
+        )
         self._cml_ridge_widths = [m + 1 for m in ridge_widths]
         self.convergence = dict(
             iterations=info["iterations"],
@@ -5393,8 +5602,13 @@ class MFRM(Rasch):
         Xv, thr, _ = self._virtual_items(model)
         K = len(free)
         J = np.tile(np.eye(K)[:, free], (len(thr), 1))
-        return _esf.null_steps_flat(Xv, np.concatenate([np.asarray(t, float) for t in thr]), [K] * len(thr), J,
-                                    null["mult"][free])
+        return _esf.null_steps_flat(
+            Xv,
+            np.concatenate([np.asarray(t, float) for t in thr]),
+            [K] * len(thr),
+            J,
+            null["mult"][free],
+        )
 
     def _warn_null_steps_unbounded(self, model):
         null = self._null_categories[model]
@@ -5439,12 +5653,17 @@ class MFRM(Rasch):
         for name in list(vars(self)):
             if name in self._pre_fit_attrs:
                 continue
-            own = name.endswith(tail) and not name[: -len(tail)].endswith(self._OTHER_MODEL_STEMS)
+            own = name.endswith(tail) and not name[: -len(tail)].endswith(
+                self._OTHER_MODEL_STEMS
+            )
             own = own or (model not in ("items", "thresholds") and f"_{model}_" in name)
             if own and not callable(getattr(self, name)):
                 delattr(self, name)
         if getattr(self, "dif_model", None) == model:
-            for name in [n for n in vars(self) if n.startswith("dif_")] + ["dcf_table", "df_omnibus_table"]:
+            for name in [n for n in vars(self) if n.startswith("dif_")] + [
+                "dcf_table",
+                "df_omnibus_table",
+            ]:
                 self.__dict__.pop(name, None)
         if getattr(self, "drf_model", None) == model:
             for name in [n for n in vars(self) if n.startswith("drf_")]:
@@ -5475,7 +5694,7 @@ class MFRM(Rasch):
         weight replaces the default for every representation it applies to). 'pair-cpat' derives each facet
         element's effects from its 'matrix' fit (v1.4.0's approach: not a fit of the mix).
         """
-        from raschpy import _esf, _rcl
+        from raschpy import _rcl
 
         R, I, K = self.no_of_facet_elements, self.no_of_items, int(self.max_score)
         facets = list(self.facet_names)
@@ -5494,8 +5713,12 @@ class MFRM(Rasch):
                     "or run per_rater_model_selection()."
                 )
             sel = dict(selection or {})
-            self.per_rater_model_selection(anchors=anchors, estimation=estimation,
-                                           threshold_constant=threshold_constant, **sel)
+            self.per_rater_model_selection(
+                anchors=anchors,
+                estimation=estimation,
+                threshold_constant=threshold_constant,
+                **sel,
+            )
             return
         if isinstance(rater_models, (dict, pd.Series)):
             # facet elements the dict names but these data do not have are ignored (e.g. a refit of a group)
@@ -5514,14 +5737,23 @@ class MFRM(Rasch):
         models = [self._MODEL_ALIASES.get(m, m) for m in given]
         bad = sorted({m for m in models if m not in self._MODELS})
         if bad:
-            raise ValueError(f"rater_models: unknown representation(s) {bad}; expected one of {list(self._MODELS)}.")
+            raise ValueError(
+                f"rater_models: unknown representation(s) {bad}; expected one of {list(self._MODELS)}."
+            )
         anchors, cuts, anchor_set = self._anchor_spec(anchors)
         if cuts:
             # an anchor with cells cut is fitted on 'global' with a free shift at each cut cell, and reported under
             # the representation its cuts imply; rater_models may give either
-            implied = {a: _rcl.cut_representation(kind for kind, _ in anchor_set.cuts[a])
-                       for a in anchor_set.cuts if a in facets}
-            off = {a: models[facets.index(a)] for a in implied if models[facets.index(a)] not in ("global", implied[a])}
+            implied = {
+                a: _rcl.cut_representation(kind for kind, _ in anchor_set.cuts[a])
+                for a in anchor_set.cuts
+                if a in facets
+            }
+            off = {
+                a: models[facets.index(a)]
+                for a in implied
+                if models[facets.index(a)] not in ("global", implied[a])
+            }
             if off:
                 raise ValueError(
                     f"anchors: cells are cut for {list(off)}, which fits them on 'global' with a free shift at each cut "
@@ -5530,12 +5762,22 @@ class MFRM(Rasch):
                 )
             for a in implied:
                 models[facets.index(a)] = "global"
-            if estimation == "pair-cpat" or (estimation is None and getattr(self, "estimation", None) == "pair-cpat"):
-                raise ValueError("anchors with cells cut need estimation='cp-full-rcl', 'cpat-rcl' or 'cml'.")
+            if estimation == "pair-cpat" or (
+                estimation is None and getattr(self, "estimation", None) == "pair-cpat"
+            ):
+                raise ValueError(
+                    "anchors with cells cut need estimation='cp-full-rcl', 'cpat-rcl' or 'cml'."
+                )
             if unused_categories == "null":
-                raise ValueError("anchors with cells cut are not available with unused_categories='null'.")
+                raise ValueError(
+                    "anchors with cells cut are not available with unused_categories='null'."
+                )
         if anchor_set is not None and anchor_set.pattern_free:
-            held = [a for a in anchor_set.pattern_free if a in facets and models[facets.index(a)] == "global"]
+            held = [
+                a
+                for a in anchor_set.pattern_free
+                if a in facets and models[facets.index(a)] == "global"
+            ]
             if held:
                 warnings.warn(
                     f"calibrate(model='mixed', anchors=): the anchor set frees the patterns of {held} (they should "
@@ -5559,21 +5801,37 @@ class MFRM(Rasch):
             self._clear_model_results("mixed")
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                self.calibrate(model="matrix", estimation="pair-cpat", constant=constant,
-                               threshold_constant=threshold_constant)
+                self.calibrate(
+                    model="matrix",
+                    estimation="pair-cpat",
+                    constant=constant,
+                    threshold_constant=threshold_constant,
+                )
                 if anchors is not None:
                     self.calibrate_anchor("matrix", anchors)
-            source = self.anchor_facet_effects_matrix if anchors is not None else self.facet_effects_matrix
-            self.facet_effects_mixed = self._apply_rater_models(source, rm, anchor=anchors is not None)
+            source = (
+                self.anchor_facet_effects_matrix
+                if anchors is not None
+                else self.facet_effects_matrix
+            )
+            self.facet_effects_mixed = self._apply_rater_models(
+                source, rm, anchor=anchors is not None
+            )
             self.items_mixed, self.thresholds_mixed = (
                 self._items_for("matrix", anchor=anchors is not None),
                 self._thresholds_for("matrix", anchor=anchors is not None),
             )
-            self.rater_models, self.anchors_mixed, self.estimation_mixed = rm, anchors, "pair-cpat"
+            self.rater_models, self.anchors_mixed, self.estimation_mixed = (
+                rm,
+                anchors,
+                "pair-cpat",
+            )
             self._mixed_fit = True
             self._calibrate_args_by_model = {
                 **getattr(self, "_calibrate_args_by_model", {}),
-                "mixed": dict(rater_models=rm.to_dict(), anchors=anchors, estimation="pair-cpat"),
+                "mixed": dict(
+                    rater_models=rm.to_dict(), anchors=anchors, estimation="pair-cpat"
+                ),
             }
             return
         if estimation not in ("cml", "cp-full-rcl", "cpat-rcl"):
@@ -5602,14 +5860,24 @@ class MFRM(Rasch):
         cc = _rcl.category_counts(X3, K)
         if estimation != "cml" and _rcl.empty_widths(cc, K):
             # the empty-category warning of RSM's CPAT threshold estimator on the pooled responses, once (the fits below run it quietly)
-            self._shipped_widths(pd.Series(0.0, index=self.responses.columns),
-                                 0.03 if threshold_constant is None else float(threshold_constant), estimation)
+            self._shipped_widths(
+                pd.Series(0.0, index=self.responses.columns),
+                0.03 if threshold_constant is None else float(threshold_constant),
+                estimation,
+            )
         elif estimation != "cml":
             self._warn_outer_unused(cc, estimation)
-        over = dict(global_ridge=global_ridge, item_ridge=item_ridge, threshold_ridge=threshold_ridge,
-                    interaction_ridge=interaction_ridge, stretch_ridge=stretch_ridge)
+        over = dict(
+            global_ridge=global_ridge,
+            item_ridge=item_ridge,
+            threshold_ridge=threshold_ridge,
+            interaction_ridge=interaction_ridge,
+            stretch_ridge=stretch_ridge,
+        )
         self._clear_model_results("mixed")
-        ctx = self._mixed_context(estimation, threshold_constant, over, unused_categories)
+        ctx = self._mixed_context(
+            estimation, threshold_constant, over, unused_categories
+        )
         anchor_idx = None if anchors is None else [facets.index(a) for a in anchors]
         design, fit, stored = self._mixed_fit_core(ctx, models, anchor_idx, cuts)
         weights = ctx["weights"]
@@ -5624,17 +5892,23 @@ class MFRM(Rasch):
         else:
             self._null_categories.pop("mixed", None)
         self.cml_unused_categories = (
-            {"all items": [int(k) for k in ctx["unused"]]} if estimation == "cml" and ctx["unused"] else {}
+            {"all items": [int(k) for k in ctx["unused"]]}
+            if estimation == "cml" and ctx["unused"]
+            else {}
         )
         self.estimation_mixed = self.estimation = estimation
         self.mixed_ridges = weights
         self._mixed_fit = True
         self._calibrate_args_by_model = {
             **getattr(self, "_calibrate_args_by_model", {}),
-            "mixed": dict(rater_models=self.rater_models.to_dict(),
-                          anchors=anchor_set if anchor_set is not None else anchors,
-                          estimation=estimation, threshold_constant=threshold_constant,
-                          unused_categories=unused_categories, **over),
+            "mixed": dict(
+                rater_models=self.rater_models.to_dict(),
+                anchors=anchor_set if anchor_set is not None else anchors,
+                estimation=estimation,
+                threshold_constant=threshold_constant,
+                unused_categories=unused_categories,
+                **over,
+            ),
         }
         self.convergence = dict(
             iterations=fit["iterations"],
@@ -5644,7 +5918,11 @@ class MFRM(Rasch):
             penalised_log_likelihood=fit["objective"],
         )
         self.convergence_mixed = self.convergence
-        if not fit["converged"] and stored.get("null") is not None and self._null_steps_unbounded("mixed"):
+        if (
+            not fit["converged"]
+            and stored.get("null") is not None
+            and self._null_steps_unbounded("mixed")
+        ):
             self._warn_null_steps_unbounded("mixed")
         elif not fit["converged"]:
             warnings.warn(
@@ -5654,7 +5932,9 @@ class MFRM(Rasch):
                 stacklevel=3,
             )
 
-    def _mixed_context(self, estimation, threshold_constant, over, unused_categories=None):
+    def _mixed_context(
+        self, estimation, threshold_constant, over, unused_categories=None
+    ):
         """What every 'mixed' fit of these data with this estimation shares: the penalty weights, a 'global'
         start, and the virtual items (CML) or the full-pattern comparisons and smoothing penalties
         (cp-full-rcl)."""
@@ -5673,8 +5953,13 @@ class MFRM(Rasch):
             "global": weight("global_ridge"),
             "interaction": weight("interaction_ridge"),
             "stretch": weight("stretch_ridge"),
-            "item": {m: weight("item_ridge", m) for m in ("items", "bivector", "matrix")},
-            "threshold": {m: weight("threshold_ridge", m) for m in ("thresholds", "bivector", "matrix")},
+            "item": {
+                m: weight("item_ridge", m) for m in ("items", "bivector", "matrix")
+            },
+            "threshold": {
+                m: weight("threshold_ridge", m)
+                for m in ("thresholds", "bivector", "matrix")
+            },
         }
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -5683,9 +5968,15 @@ class MFRM(Rasch):
                 self.max_score,
                 validate=False,
                 facet=self.facet if self.facet_label != "facet element" else None,
-                facet_plural=self.facets if self.facet_label != "facet element" else None,
+                facet_plural=(
+                    self.facets if self.facet_label != "facet element" else None
+                ),
             )
-            start.calibrate(model="global", estimation=estimation, threshold_constant=threshold_constant)
+            start.calibrate(
+                model="global",
+                estimation=estimation,
+                threshold_constant=threshold_constant,
+            )
         ctx = dict(
             estimation=estimation,
             weights=weights,
@@ -5705,13 +5996,17 @@ class MFRM(Rasch):
             Xi = np.where(obs, Xv, 0).astype(int)
             tot, mx = Xi.sum(1), obs.sum(1) * K
             contrib = (tot > 0) & (tot < mx)
-            ctx["unused"] = [k for k in range(K + 1) if not (obs[contrib] & (Xi[contrib] == k)).any()]
+            ctx["unused"] = [
+                k for k in range(K + 1) if not (obs[contrib] & (Xi[contrib] == k)).any()
+            ]
             ctx["null"] = None
             if ctx["unused"] and unused_categories == "null":
                 used = np.ones(K + 1, bool)
                 used[ctx["unused"]] = False
                 if used.sum() < 2:
-                    raise ValueError("unused_categories='null' needs at least two used score categories.")
+                    raise ValueError(
+                        "unused_categories='null' needs at least two used score categories."
+                    )
                 marks, mult, G = _rcl.null_structure(K, used)
                 ctx["null"] = dict(marks=marks, mult=mult, G=G, used=used)
         elif estimation == "cpat-rcl":
@@ -5720,17 +6015,28 @@ class MFRM(Rasch):
             counts = _rcl.pattern_counts(X3, K)
             rows = int(self.responses.notna().any(axis=1).sum())
             ctx["counts"] = counts
-            ctx["c_item"] = min(1.0, 0.548 * I ** (-0.2 * np.log10(max(rows * K, 1)))) / (R * K)
-            ctx["c_thr"] = (0.03 if threshold_constant is None else float(threshold_constant)) / R
+            ctx["c_item"] = min(
+                1.0, 0.548 * I ** (-0.2 * np.log10(max(rows * K, 1)))
+            ) / (R * K)
+            ctx["c_thr"] = (
+                0.03 if threshold_constant is None else float(threshold_constant)
+            ) / R
             ctx["facet_constant"] = 0.1
             # an empty score category: the thin-width ridge, every comparison kept (as a single representation's fit)
             ctx["empty"] = []
             split = ctx["split"] = []
-            rho = np.asarray(_rcl.width_ridges(counts[1], counts[2], K, exclude=split), float)
-            ctx["Qw"] = _rcl.width_penalty_matrix(rho) if np.any(rho) else np.zeros((K - 1, K - 1))
+            rho = np.asarray(
+                _rcl.width_ridges(counts[1], counts[2], K, exclude=split), float
+            )
+            ctx["Qw"] = (
+                _rcl.width_penalty_matrix(rho)
+                if np.any(rho)
+                else np.zeros((K - 1, K - 1))
+            )
         else:
-            cc = _rcl.category_counts(X3, K)
-            thr_constant = 0.03 if threshold_constant is None else float(threshold_constant)
+            thr_constant = (
+                0.03 if threshold_constant is None else float(threshold_constant)
+            )
             counts = _rcl.pattern_counts(X3, K)
             # an empty score category: the widths next to it are set by the thin-width ridge, every comparison kept,
             # as in a single representation's fit
@@ -5739,20 +6045,33 @@ class MFRM(Rasch):
             ctx["D"], ctx["t"], ctx["u"] = _rcl.full_comparisons(
                 X3, K, 0.0, thr_constant / R, 0.0, drop_widths=split, empty=empty
             )
-            rho = np.asarray(_rcl.width_ridges(counts[1], counts[2], K, exclude=split), float)
-            Qw = _rcl.width_penalty_matrix(rho) if np.any(rho) else np.zeros((K - 1, K - 1))
-            ctx["Qw"] = Qw + 0.5 * self.RCL_WIDTH_RIDGE * _rcl._width_centring(K - 1, split)
+            rho = np.asarray(
+                _rcl.width_ridges(counts[1], counts[2], K, exclude=split), float
+            )
+            Qw = (
+                _rcl.width_penalty_matrix(rho)
+                if np.any(rho)
+                else np.zeros((K - 1, K - 1))
+            )
+            ctx["Qw"] = Qw + 0.5 * self.RCL_WIDTH_RIDGE * _rcl._width_centring(
+                K - 1, split
+            )
         if estimation != "cml":
-            ctx["thr_constant"] = 0.03 if threshold_constant is None else float(threshold_constant)
+            ctx["thr_constant"] = (
+                0.03 if threshold_constant is None else float(threshold_constant)
+            )
         return ctx
 
     def _anchor_spec(self, anchors):
         """(anchor names or None, the cut cells in MixedDesign's form or None, the AnchorSet or None) from anchors=,
-        a list of facet elements or an AnchorSet (check_anchor_homogeneity's anchors)."""
+        a list of facet elements or an AnchorSet (check_anchor_homogeneity's anchors).
+        """
         from raschpy._anchors import AnchorSet
 
         if isinstance(anchors, AnchorSet):
-            cuts = anchors.design_cuts(self.facet_names, self.responses.columns, int(self.max_score))
+            cuts = anchors.design_cuts(
+                self.facet_names, self.responses.columns, int(self.max_score)
+            )
             return list(anchors.anchors), (cuts or None), anchors
         return (None if anchors is None else list(anchors)), None, None
 
@@ -5766,8 +6085,15 @@ class MFRM(Rasch):
         S = design.unpack(theta)["S"]
         rows = []
         for (r, kind, *ix), v in zip(design.cut_cells, S):
-            cell = (items[ix[0]] if kind == "item" else threshold_label(ix[0] + 1) if kind == "threshold"
-                    else (items[ix[0]], threshold_label(ix[1] + 1)))
+            cell = (
+                items[ix[0]]
+                if kind == "item"
+                else (
+                    threshold_label(ix[0] + 1)
+                    if kind == "threshold"
+                    else (items[ix[0]], threshold_label(ix[1] + 1))
+                )
+            )
             rows.append({self.facet: facets[r], "Cell": cell, "Shift": float(v)})
         return pd.DataFrame(rows)
 
@@ -5778,8 +6104,15 @@ class MFRM(Rasch):
 
         I, K = self.no_of_items, int(self.max_score)
         # no anchors: the average facet element in every part (the unanchored frame)
-        design = _rcl.MixedDesign(models, I, K, anchors=anchor_idx, weights=ctx["weights"], cuts=cuts,
-                                  frame="average" if anchor_idx is None else frame)
+        design = _rcl.MixedDesign(
+            models,
+            I,
+            K,
+            anchors=anchor_idx,
+            weights=ctx["weights"],
+            cuts=cuts,
+            frame="average" if anchor_idx is None else frame,
+        )
         theta0 = design.theta_from(*ctx["start"])
         if ctx["estimation"] == "cml" and ctx.get("null") is not None:
             # unused_categories='null': Wilson and Masters' markers, each free threshold holding the run of unused
@@ -5790,27 +6123,57 @@ class MFRM(Rasch):
             # the Jacobian at the starting values and at evenly spaced item locations and thresholds (at starting
             # values whose summed thresholds or item locations are zero, the stretch parameters would be dropped as
             # unidentified; as a single representation's fit)
-            ref = design.theta_from(np.linspace(-1.0, 1.0, I), np.linspace(-1.0, 1.0, K), ctx["start"][2])
+            ref = design.theta_from(
+                np.linspace(-1.0, 1.0, I), np.linspace(-1.0, 1.0, K), ctx["start"][2]
+            )
             Vb = _rcl.identified_basis(
-                np.vstack([Gc @ design.grid_jacobian(theta0), Gc @ design.grid_jacobian(ref)]),
+                np.vstack(
+                    [Gc @ design.grid_jacobian(theta0), Gc @ design.grid_jacobian(ref)]
+                ),
                 np.tile(null["mult"], 2 * design.R * I),
             )
             marked = _rcl.MarkedDesign(design, null["marks"], null["G"], Vb)
             Q = Vb.T @ design.Q @ Vb
             fit = _rcl.fit_cml_stretch(ctx["Xv"], marked, Vb.T @ theta0, Q)
-            stored = dict(kind="mixed", estimation="cml", design=design, theta=Vb @ fit["theta"], X=ctx["Xv"],
-                          info=fit["info"], hessian=fit["hessian"], Q=Q, unused=[], split=[], fixed=[], null=null,
-                          V=Vb, marked=marked, phi=fit["theta"])
+            stored = dict(
+                kind="mixed",
+                estimation="cml",
+                design=design,
+                theta=Vb @ fit["theta"],
+                X=ctx["Xv"],
+                info=fit["info"],
+                hessian=fit["hessian"],
+                Q=Q,
+                unused=[],
+                split=[],
+                fixed=[],
+                null=null,
+                V=Vb,
+                marked=marked,
+                phi=fit["theta"],
+            )
             fit = dict(fit, theta=stored["theta"], V=Vb)
         elif ctx["estimation"] == "cml":
             Q = design.Q
             if ctx["unused"]:
-                Pw, _ = _rcl.width_ridge_rows(K, ctx["unused"], design.p, design.slices["tau"])
+                Pw, _ = _rcl.width_ridge_rows(
+                    K, ctx["unused"], design.p, design.slices["tau"]
+                )
                 Q = Q + self.CML_WIDTH_RIDGE * Pw.T @ Pw
             fit = _rcl.fit_cml_stretch(ctx["Xv"], design, theta0, Q)
-            stored = dict(kind="mixed", estimation="cml", design=design, theta=fit["theta"], X=ctx["Xv"],
-                          info=fit["info"], hessian=fit["hessian"], Q=Q, unused=list(ctx["unused"]), split=[],
-                          fixed=[])
+            stored = dict(
+                kind="mixed",
+                estimation="cml",
+                design=design,
+                theta=fit["theta"],
+                X=ctx["Xv"],
+                info=fit["info"],
+                hessian=fit["hessian"],
+                Q=Q,
+                unused=list(ctx["unused"]),
+                split=[],
+                fixed=[],
+            )
         else:
             Q = design.Q.copy()
             sd, st = design.slices["delta"], design.slices["tau"]
@@ -5819,8 +6182,9 @@ class MFRM(Rasch):
                 # each facet element pair's constant: the larger of the two representations' (a single
                 # representation's 'cpat-rcl' constant when they are the same)
                 f = np.array([self._facet_cell_factor(m) for m in models])
-                W, Nn, Dd, V = _rcl.smooth_counts(*ctx["counts"], ctx["c_item"], ctx["c_thr"], 0.0,
-                                                  drop_widths=split)
+                W, Nn, Dd, V = _rcl.smooth_counts(
+                    *ctx["counts"], ctx["c_item"], ctx["c_thr"], 0.0, drop_widths=split
+                )
                 C = ctx["facet_constant"] * np.maximum(f[:, None], f[None, :])
                 V = V + C[None, None] * ((V + np.swapaxes(V, -1, -2)) > 0)
                 D, t, u = _rcl.comparisons(W, Nn, Dd, V, design.R, I, K)
@@ -5834,21 +6198,39 @@ class MFRM(Rasch):
                 # given the joint fit's, and refitted (as a single representation's stretch-model fit)
                 theta0 = theta0.copy()
                 for _ in range(2):
-                    theta0[fixed] = self._mixed_split_widths(ctx, design.unpack(theta0)["delta"])
-                    fit = _rcl.fit_mixed_composite(design, D, t, u, Q, theta0, fixed=fixed)
+                    theta0[fixed] = self._mixed_split_widths(
+                        ctx, design.unpack(theta0)["delta"]
+                    )
+                    fit = _rcl.fit_mixed_composite(
+                        design, D, t, u, Q, theta0, fixed=fixed
+                    )
                     theta0 = fit["theta"].copy()
             else:
                 fit = _rcl.fit_mixed_composite(design, D, t, u, Q, theta0)
-            stored = dict(kind="mixed", estimation=ctx["estimation"], design=design, theta=fit["theta"], Q=Q,
-                          D=D, t=t, u=u, info=fit["info"], split=list(split), fixed=fixed)
+            stored = dict(
+                kind="mixed",
+                estimation=ctx["estimation"],
+                design=design,
+                theta=fit["theta"],
+                Q=Q,
+                D=D,
+                t=t,
+                u=u,
+                info=fit["info"],
+                split=list(split),
+                fixed=fixed,
+            )
         return design, fit, stored
 
     def _mixed_split_widths(self, ctx, delta):
         """The category widths next to an empty middle category (ctx['split']) from RSM's CPAT threshold estimator (threshold_method='cpat-cl') on the pooled responses
-        (_shipped_widths) given item locations delta. Its empty-category warning is given once by calibrate()."""
+        (_shipped_widths) given item locations delta. Its empty-category warning is given once by calibrate().
+        """
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            w = self._shipped_widths(pd.Series(delta, index=self.responses.columns), ctx["thr_constant"])
+            w = self._shipped_widths(
+                pd.Series(delta, index=self.responses.columns), ctx["thr_constant"]
+            )
         return w[ctx["split"]]
 
     def _mixed_criteria(self, ctx, design, fit, matrices=False):
@@ -5867,9 +6249,18 @@ class MFRM(Rasch):
         split = ctx["split"]
         if "D0" not in ctx:
             ctx["D0"], ctx["t0"], ctx["u0"] = (
-                _rcl.comparisons(*_rcl.smooth_counts(*ctx["counts"], 0.0, 0.0, 0.0, drop_widths=split), R, I, K)
+                _rcl.comparisons(
+                    *_rcl.smooth_counts(
+                        *ctx["counts"], 0.0, 0.0, 0.0, drop_widths=split
+                    ),
+                    R,
+                    I,
+                    K,
+                )
                 if ctx["estimation"] == "cpat-rcl"
-                else _rcl.full_comparisons(ctx["X3"], K, 0.0, 0.0, 0.0, drop_widths=split, empty=ctx["empty"])
+                else _rcl.full_comparisons(
+                    ctx["X3"], K, 0.0, 0.0, 0.0, drop_widths=split, empty=ctx["empty"]
+                )
             )
         D0, t0, u0 = sparse.csr_matrix(ctx["D0"]), ctx["t0"], ctx["u0"]
         theta = fit["theta"]
@@ -5878,24 +6269,40 @@ class MFRM(Rasch):
         eta = D0 @ b.ravel()
         sg = 1 / (1 + np.exp(-eta))
         gb = D0.T @ (t0 - (t0 + u0) * sg)
-        H = J.T @ ((D0.T @ sparse.diags((t0 + u0) * sg * (1 - sg)) @ D0) @ J) - design.bilinear_hessian(
-            theta, gb.reshape(R, I, K)
-        )
+        H = J.T @ (
+            (D0.T @ sparse.diags((t0 + u0) * sg * (1 - sg)) @ D0) @ J
+        ) - design.bilinear_hessian(theta, gb.reshape(R, I, K))
         G = (
-            _rcl.person_grid_scores(b, ctx["X3"], K, split) if ctx["estimation"] == "cpat-rcl"
+            _rcl.person_grid_scores(b, ctx["X3"], K, split)
+            if ctx["estimation"] == "cpat-rcl"
             else _rcl.full_person_grid_scores(b, ctx["X3"], K, split, ctx["empty"])
         )
         U = G.reshape(G.shape[0], -1) @ J
         free = np.ones(len(theta), bool)
-        free[[design.slices["tau"].start + w for w in split]] = False  # the widths next to an empty middle category are not fitted
+        free[[design.slices["tau"].start + w for w in split]] = (
+            False  # the widths next to an empty middle category are not fitted
+        )
         H, U = H[np.ix_(free, free)], U[:, free]
-        out = dict(ll=_selection._ll(D0, t0, u0, b.ravel()), k=int(free.sum()),
-                   pen=_selection.penalty((H + H.T) / 2, U.T @ U))  # AIC penalty: uncorrected scores
+        out = dict(
+            ll=_selection._ll(D0, t0, u0, b.ravel()),
+            k=int(free.sum()),
+            pen=_selection.penalty((H + H.T) / 2, U.T @ U),
+        )  # AIC penalty: uncorrected scores
         if matrices:
             Uk = U
-            if self._kc_on():  # the tests' variability: Kauermann-Carroll corrected scores
-                Uk = _rcl.kc_grid_scores(U, b, ctx["X3"], K, J[:, free], np.linalg.pinv((H + H.T) / 2), split,
-                                         None if ctx["estimation"] == "cpat-rcl" else ctx["empty"])
+            if (
+                self._kc_on()
+            ):  # the tests' variability: Kauermann-Carroll corrected scores
+                Uk = _rcl.kc_grid_scores(
+                    U,
+                    b,
+                    ctx["X3"],
+                    K,
+                    J[:, free],
+                    np.linalg.pinv((H + H.T) / 2),
+                    split,
+                    None if ctx["estimation"] == "cpat-rcl" else ctx["empty"],
+                )
             out.update(H=(H + H.T) / 2, J=Uk.T @ Uk, Jac=J[:, free])
         return out
 
@@ -5924,8 +6331,15 @@ class MFRM(Rasch):
                 # imply: its parts are the means of its effects s[r] (global effect plus shifts), which are additive
                 # in item and threshold unless a single cell is cut
                 row, col, mu = s[r].mean(axis=1), s[r].mean(axis=0), s[r].mean()
-                native.append([row] if m == "items" else [col] if m == "thresholds"
-                              else [row, col - mu] if m == "bivector" else [s[r].ravel()])
+                native.append(
+                    [row]
+                    if m == "items"
+                    else (
+                        [col]
+                        if m == "thresholds"
+                        else [row, col - mu] if m == "bivector" else [s[r].ravel()]
+                    )
+                )
             elif m == "global":
                 native.append([u["lam"][r : r + 1]])
             elif m == "items":
@@ -5941,9 +6355,17 @@ class MFRM(Rasch):
             elif m == "pseudo_halo":
                 native.append([u["lam"][r : r + 1], u["c"][r : r + 1]])
             else:
-                native.append([u["lam"][r : r + 1], u["c"][r : r + 1], u["d"][r : r + 1]])
+                native.append(
+                    [u["lam"][r : r + 1], u["c"][r : r + 1], u["d"][r : r + 1]]
+                )
         if null is None:
-            return dict(items=delta, thresholds=tau, effects=s, native=native, severity=s.mean(axis=(1, 2)))
+            return dict(
+                items=delta,
+                thresholds=tau,
+                effects=s,
+                native=native,
+                severity=s.mean(axis=(1, 2)),
+            )
         G, mult, free = null["G"], null["mult"], null["marks"] == 0
         f = free.astype(float)
         msum = mult[free].sum()
@@ -5979,15 +6401,20 @@ class MFRM(Rasch):
             elif m == "thresholds":
                 out[fe] = pd.Series(v[0], index=thr)
             elif m == "bivector":
-                out[fe] = {"item_effects": pd.Series(v[0], index=items_idx),
-                           "threshold_effects": pd.Series(v[1], index=thr)}
+                out[fe] = {
+                    "item_effects": pd.Series(v[0], index=items_idx),
+                    "threshold_effects": pd.Series(v[1], index=thr),
+                }
             elif m == "matrix":
                 out[fe] = pd.DataFrame(v[0].reshape(I, K), index=items_idx, columns=thr)
             elif m in ("centrality", "pseudo_halo"):
                 out[fe] = {"lambda": float(v[0][0]), "omega": float(v[1][0])}
             else:
-                out[fe] = {"lambda": float(v[0][0]), "omega_items": float(v[1][0]),
-                           "omega_thresholds": float(v[2][0])}
+                out[fe] = {
+                    "lambda": float(v[0][0]),
+                    "omega_items": float(v[1][0]),
+                    "omega_thresholds": float(v[2][0]),
+                }
         return out
 
     def _mixed_covariance(self, posterior=False):
@@ -6004,9 +6431,16 @@ class MFRM(Rasch):
             # in the identified coordinates phi (theta = V phi) of the marked grid
             marked, phi, Vb = fit["marked"], fit["phi"], fit["V"]
             Binv = np.linalg.pinv(bread, hermitian=True)
-            _, meat = _esf.cml_sandwich(fit["X"], marked.grid_jacobian(phi), marked.grid(phi).ravel(),
-                                        [K] * (R * I), hessian=fit["hessian"], small_sample=kc,
-                                        kc_scores=self._kc_scores, bread_inv=Binv)
+            _, meat = _esf.cml_sandwich(
+                fit["X"],
+                marked.grid_jacobian(phi),
+                marked.grid(phi).ravel(),
+                [K] * (R * I),
+                hessian=fit["hessian"],
+                small_sample=kc,
+                kc_scores=self._kc_scores,
+                bread_inv=Binv,
+            )
             Vp = Binv if posterior else Binv @ meat @ Binv
             return Vb @ Vp @ Vb.T, Vb @ _rcl.null_directions(bread)
         J, b = design.grid_jacobian(theta), design.grid(theta)
@@ -6018,21 +6452,34 @@ class MFRM(Rasch):
         if fit["estimation"] == "cml":
             Bfull = np.zeros((len(theta), len(theta)))
             Bfull[ix] = Binv
-            _, meat = _esf.cml_sandwich(fit["X"], J, b.ravel(), [K] * (R * I), hessian=fit["hessian"],
-                                        small_sample=kc, kc_scores=self._kc_scores, bread_inv=Bfull)
+            _, meat = _esf.cml_sandwich(
+                fit["X"],
+                J,
+                b.ravel(),
+                [K] * (R * I),
+                hessian=fit["hessian"],
+                small_sample=kc,
+                kc_scores=self._kc_scores,
+                bread_inv=Bfull,
+            )
         else:
             X3 = self.responses.to_numpy(dtype=np.float64).reshape(R, -1, I)
             cc = _rcl.category_counts(X3, K)
             split = fit.get("split", [])
-            empty = None if fit["estimation"] == "cpat-rcl" else _rcl.empty_categories(cc)
+            empty = (
+                None if fit["estimation"] == "cpat-rcl" else _rcl.empty_categories(cc)
+            )
             G = (
-                _rcl.person_grid_scores(b, X3, K, split) if empty is None
+                _rcl.person_grid_scores(b, X3, K, split)
+                if empty is None
                 else _rcl.full_person_grid_scores(b, X3, K, split, empty)
             )
             U = G.reshape(G.shape[0], -1) @ J
             if kc:
                 U = U.copy()
-                U[:, free] = _rcl.kc_grid_scores(U[:, free], b, X3, K, J[:, free], Binv, split, empty)
+                U[:, free] = _rcl.kc_grid_scores(
+                    U[:, free], b, X3, K, J[:, free], Binv, split, empty
+                )
             meat = U.T @ U
         V = np.zeros((len(theta), len(theta)))
         V[ix] = Binv if posterior else Binv @ meat[ix] @ Binv
@@ -6045,11 +6492,17 @@ class MFRM(Rasch):
 
     def _mixed_effects_covariance(self):
         """A joint 'mixed' fit's matrix-layout effects (R, I, K) and their sandwich covariance (R I K x R I K), by
-        the delta method (exact central differences, the effects being at most quadratic in theta)."""
+        the delta method (exact central differences, the effects being at most quadratic in theta).
+        """
         fit = self._rcl_fits["mixed"]
         design, theta = fit["design"], fit["theta"]
         V, _ = self._mixed_covariance()
-        eff = lambda th: self._mixed_quantities(design, th, fit.get("null"))["effects"].ravel()
+
+        def eff(th):
+            return self._mixed_quantities(design, th, fit.get("null"))[
+                "effects"
+            ].ravel()
+
         J = np.empty((design.R * design.I * design.K, len(theta)))
         for k in range(len(theta)):
             e = np.zeros(len(theta))
@@ -6065,28 +6518,37 @@ class MFRM(Rasch):
         item_high_mixed and rater_low / rater_high_mixed (estimate -/+ z SE). Quantities that move along a direction
         the bread leaves unidentified get NaN.
         """
-        from scipy.stats import norm
-
         fit = self._rcl_fits["mixed"]
         design, theta = fit["design"], fit["theta"]
         V, null = self._mixed_covariance(posterior=hessian)
 
         def flat(q):
-            return np.concatenate([q["items"], q["thresholds"], q["effects"].ravel()]
-                                  + [a for parts in q["native"] for a in parts] + [q["severity"]])
+            return np.concatenate(
+                [q["items"], q["thresholds"], q["effects"].ravel()]
+                + [a for parts in q["native"] for a in parts]
+                + [q["severity"]]
+            )
 
         marks = fit.get("null")
         q0 = self._mixed_quantities(design, theta, marks)
         Jq = np.empty((len(flat(q0)), len(theta)))
-        for k in range(len(theta)):  # central differences: exact for quantities at most quadratic in theta
+        for k in range(
+            len(theta)
+        ):  # central differences: exact for quantities at most quadratic in theta
             e = np.zeros(len(theta))
             e[k] = 1.0
-            Jq[:, k] = (flat(self._mixed_quantities(design, theta + e, marks))
-                        - flat(self._mixed_quantities(design, theta - e, marks))) / 2.0
+            Jq[:, k] = (
+                flat(self._mixed_quantities(design, theta + e, marks))
+                - flat(self._mixed_quantities(design, theta - e, marks))
+            ) / 2.0
         se = np.sqrt(np.maximum(np.einsum("ij,jk,ik->i", Jq, V, Jq), 0.0))
         if null.shape[1]:
-            se[np.abs(Jq @ null).max(axis=1) > 1e-8 * max(1.0, np.abs(Jq).max())] = np.nan
-        if marks is not None:  # the markers (and threshold-level effects at them) have no SE
+            se[np.abs(Jq @ null).max(axis=1) > 1e-8 * max(1.0, np.abs(Jq).max())] = (
+                np.nan
+            )
+        if (
+            marks is not None
+        ):  # the markers (and threshold-level effects at them) have no SE
             gone = flat(self._mixed_null_markers(design, q0, marks, fill=np.nan))
             se[np.isnan(gone)] = np.nan
         R, I, K = design.R, design.I, design.K
@@ -6100,24 +6562,49 @@ class MFRM(Rasch):
         se, w_se = self._apply_no_data_mixed(fit, q0, Jq, Jw, se, w_se)
         self.cat_width_se_mixed = {k + 1: float(w_se[k]) for k in range(K - 1)}
         o = 0
-        item_se = pd.Series(se[o : o + I], index=items_idx); o += I
-        thr_se = pd.Series(se[o : o + K], index=thr); o += K
-        mi = pd.MultiIndex.from_product([self.facet_names, items_idx], names=[self.facet, "item"])
-        eff_se = pd.DataFrame(se[o : o + R * I * K].reshape(-1, K), index=mi, columns=thr); o += R * I * K
+        item_se = pd.Series(se[o : o + I], index=items_idx)
+        o += I
+        thr_se = pd.Series(se[o : o + K], index=thr)
+        o += K
+        mi = pd.MultiIndex.from_product(
+            [self.facet_names, items_idx], names=[self.facet, "item"]
+        )
+        eff_se = pd.DataFrame(
+            se[o : o + R * I * K].reshape(-1, K), index=mi, columns=thr
+        )
+        o += R * I * K
         native_se = []
         for parts in q0["native"]:
-            native_se.append([se[o + sum(len(p) for p in parts[:j]) : o + sum(len(p) for p in parts[: j + 1])]
-                              for j in range(len(parts))])
+            native_se.append(
+                [
+                    se[
+                        o
+                        + sum(len(p) for p in parts[:j]) : o
+                        + sum(len(p) for p in parts[: j + 1])
+                    ]
+                    for j in range(len(parts))
+                ]
+            )
             o += sum(len(p) for p in parts)
         params_se = self._mixed_params(design, native_se)
-        self.global_effect_se_mixed = pd.Series(se[o : o + R], index=self.facet_names, name="SE")
-        self.item_se_mixed, self.threshold_se_mixed, self.rater_se_mixed = item_se, thr_se, eff_se
+        self.global_effect_se_mixed = pd.Series(
+            se[o : o + R], index=self.facet_names, name="SE"
+        )
+        self.item_se_mixed, self.threshold_se_mixed, self.rater_se_mixed = (
+            item_se,
+            thr_se,
+            eff_se,
+        )
         self.rater_params_se_mixed = params_se
         for name in [n for n in vars(self) if n.startswith("rater_se_mixed_")]:
             delattr(self, name)
         for name in [n for n in vars(self) if n.startswith("facet_effects_mixed_")]:
-            m = name[len("facet_effects_mixed_"):]
-            base = m.replace("_items", "").replace("_thresholds", "") if m.startswith("bivector") else m
+            m = name[len("facet_effects_mixed_") :]
+            base = (
+                m.replace("_items", "").replace("_thresholds", "")
+                if m.startswith("bivector")
+                else m
+            )
             on = list(getattr(self, name).index.get_level_values(0).unique())
             if base == "global":
                 tab = pd.Series({fe: params_se[fe] for fe in on}, name="SE")
@@ -6127,15 +6614,22 @@ class MFRM(Rasch):
                 key = "item_effects" if m.endswith("_items") else "threshold_effects"
                 tab = pd.DataFrame({fe: params_se[fe][key] for fe in on}).T
             elif base == "matrix":
-                tab = pd.concat({fe: params_se[fe] for fe in on}, names=[self.facet, "item"])
+                tab = pd.concat(
+                    {fe: params_se[fe] for fe in on}, names=[self.facet, "item"]
+                )
             else:
-                tab = pd.DataFrame({fe: params_se[fe] for fe in on}).T[list(getattr(self, name).columns)]
+                tab = pd.DataFrame({fe: params_se[fe] for fe in on}).T[
+                    list(getattr(self, name).columns)
+                ]
             setattr(self, f"rater_se_mixed_{m}", tab)
         self.se_covariance_mixed = V
         self.se_method = self.se_method_mixed = "hessian" if hessian else "sandwich"
         if interval is not None:
             z = self._se_quantile(interval)
-            self.item_low_mixed, self.item_high_mixed = self.items_mixed - z * item_se, self.items_mixed + z * item_se
+            self.item_low_mixed, self.item_high_mixed = (
+                self.items_mixed - z * item_se,
+                self.items_mixed + z * item_se,
+            )
             self.rater_low_mixed = self.facet_effects_mixed - z * eff_se
             self.rater_high_mixed = self.facet_effects_mixed + z * eff_se
 
@@ -6154,7 +6648,11 @@ class MFRM(Rasch):
         design = fit["design"]
         R, I, K = design.R, design.I, design.K
         opt = getattr(self, "_no_data_se_opt", "posterior")
-        facets, items, cols = list(self.facet_names), list(self.responses.columns), list(range(1, K + 1))
+        facets, items, cols = (
+            list(self.facet_names),
+            list(self.responses.columns),
+            list(range(1, K + 1)),
+        )
         se, w_se = se.copy(), w_se.copy()
         post, post_w = None, None
 
@@ -6170,10 +6668,18 @@ class MFRM(Rasch):
         if fit["estimation"] == "cml":
             unused = fit.get("unused", [])
             if unused:
-                widths = sorted({m + 1 for j in unused for m in (j - 2, j - 1, j) if 0 <= m < K - 1})
-                thresholds = sorted({k for j in unused for k in (j, j + 1) if 1 <= k <= K})
+                widths = sorted(
+                    {m + 1 for j in unused for m in (j - 2, j - 1, j) if 0 <= m < K - 1}
+                )
+                thresholds = sorted(
+                    {k for j in unused for k in (j, j + 1) if 1 <= k <= K}
+                )
                 shared = dict(widths=widths, thresholds=thresholds, kind="ridge")
-                p, pw = posterior() if opt == "posterior" else (np.full(len(se), np.nan), np.full(K - 1, np.nan))
+                p, pw = (
+                    posterior()
+                    if opt == "posterior"
+                    else (np.full(len(se), np.nan), np.full(K - 1, np.nan))
+                )
                 for k in thresholds:
                     se[I + k - 1] = p[I + k - 1]
                 for k in widths:
@@ -6182,7 +6688,9 @@ class MFRM(Rasch):
             x = self.responses.to_numpy(dtype=np.float64)
             empty = [j for j in range(1, K) if (x == j).sum() == 0]
             if empty:
-                widths = sorted({k for j in empty for k in (j - 1, j, j + 1) if 1 <= k <= K - 1})
+                widths = sorted(
+                    {k for j in empty for k in (j - 1, j, j + 1) if 1 <= k <= K - 1}
+                )
                 thresholds = sorted({k for j in empty for k in (j, j + 1)})
                 rcl = fit["estimation"] in ("cp-full-rcl", "cpat-rcl")
                 if not rcl and len(widths) == K - 1:
@@ -6191,7 +6699,11 @@ class MFRM(Rasch):
                 if rcl:
                     # set by the thin-width ridge, as in a single representation's fit: the posterior SE or NaN
                     shared["kind"] = "ridge"
-                    p, pw = posterior() if opt == "posterior" else (np.full(len(se), np.nan), np.full(K - 1, np.nan))
+                    p, pw = (
+                        posterior()
+                        if opt == "posterior"
+                        else (np.full(len(se), np.nan), np.full(K - 1, np.nan))
+                    )
                 else:
                     p, pw = np.full(len(se), np.nan), np.full(K - 1, np.nan)
                 for k in thresholds:
@@ -6206,8 +6718,12 @@ class MFRM(Rasch):
         o_nat = o_eff + R * I * K
         for r, (m, parts) in enumerate(zip(design.reported, q0["native"])):
             n_r = sum(len(p) for p in parts)
-            item_free = item_any[r] if m in _rcl._MIXED_ITEM_EFFECTS else np.zeros(I, bool)
-            thr_free = thr_any[r] if m in _rcl._MIXED_THRESHOLD_EFFECTS else np.zeros(K, bool)
+            item_free = (
+                item_any[r] if m in _rcl._MIXED_ITEM_EFFECTS else np.zeros(I, bool)
+            )
+            thr_free = (
+                thr_any[r] if m in _rcl._MIXED_THRESHOLD_EFFECTS else np.zeros(K, bool)
+            )
             cells = (item_free[:, None] | thr_free[None, :]).ravel()
             mask[o_eff + r * I * K : o_eff + (r + 1) * I * K] |= cells
             if m == "items":
@@ -6219,17 +6735,32 @@ class MFRM(Rasch):
                 mask[o_nat + I : o_nat + I + K] |= thr_free
             elif m == "matrix":
                 mask[o_nat : o_nat + I * K] |= cells
-            listed["cells"] += [(facets[r], items[i]) for i in np.flatnonzero(item_free)]
-            listed["thresholds"] += [(facets[r], cols[h]) for h in np.flatnonzero(thr_free)]
+            listed["cells"] += [
+                (facets[r], items[i]) for i in np.flatnonzero(item_free)
+            ]
+            listed["thresholds"] += [
+                (facets[r], cols[h]) for h in np.flatnonzero(thr_free)
+            ]
             o_nat += n_r
-        if fit.get("null") is not None:  # the unused_categories='null' markers keep their NaN
+        if (
+            fit.get("null") is not None
+        ):  # the unused_categories='null' markers keep their NaN
             q_m = self._mixed_null_markers(design, q0, fit["null"], fill=np.nan)
-            mask &= ~np.isnan(np.concatenate([q_m["items"], q_m["thresholds"], q_m["effects"].ravel()]
-                                             + [a for parts in q_m["native"] for a in parts] + [q_m["severity"]]))
+            mask &= ~np.isnan(
+                np.concatenate(
+                    [q_m["items"], q_m["thresholds"], q_m["effects"].ravel()]
+                    + [a for parts in q_m["native"] for a in parts]
+                    + [q_m["severity"]]
+                )
+            )
         if mask.any():
             se[mask] = posterior()[0][mask] if opt == "posterior" else np.nan
         kind = "ridge" if (listed["cells"] or listed["thresholds"]) else None
-        nd = {k: v for k, v in getattr(self, "no_data_parameters", {}).items() if k != "mixed"}
+        nd = {
+            k: v
+            for k, v in getattr(self, "no_data_parameters", {}).items()
+            if k != "mixed"
+        }
         if shared or kind:
             nd["mixed"] = dict(listed, kind=kind, shared=shared)
         self.no_data_parameters = nd
@@ -6272,7 +6803,7 @@ class MFRM(Rasch):
         columns lambda, omega or omega_items, omega_thresholds), rater_params_mixed ({facet element:
         (model, params)}, the form MFRM_Sim(model='mixed', rater_models=) takes), rater_models and anchors_mixed.
         """
-        R, I, K = design.R, design.I, design.K
+        K = design.K
         facets = list(self.facet_names)
         # an anchor with cells cut is reported under the representation its cuts imply (design.reported)
         rater_models = pd.Series(design.reported, index=facets, name="Representation")
@@ -6280,7 +6811,12 @@ class MFRM(Rasch):
         if null is not None:
             # the markers: +/-inf shared thresholds, NaN threshold-level effects
             q = self._mixed_null_markers(design, q, null)
-        delta, tau, s, params = q["items"], q["thresholds"], q["effects"], self._mixed_params(design, q["native"])
+        delta, tau, s, params = (
+            q["items"],
+            q["thresholds"],
+            q["effects"],
+            self._mixed_params(design, q["native"]),
+        )
         for name in [n for n in vars(self) if n.startswith("facet_effects_mixed_")]:
             delattr(self, name)
         for m in self._MODELS:
@@ -6288,16 +6824,32 @@ class MFRM(Rasch):
             if not on:
                 continue
             if m == "global":
-                tabs = {"": pd.Series({fe: params[fe] for fe in on}, name="Global effect")}
+                tabs = {
+                    "": pd.Series({fe: params[fe] for fe in on}, name="Global effect")
+                }
             elif m in ("items", "thresholds"):
                 tabs = {"": pd.DataFrame({fe: params[fe] for fe in on}).T}
             elif m == "bivector":
-                tabs = {"_items": pd.DataFrame({fe: params[fe]["item_effects"] for fe in on}).T,
-                        "_thresholds": pd.DataFrame({fe: params[fe]["threshold_effects"] for fe in on}).T}
+                tabs = {
+                    "_items": pd.DataFrame(
+                        {fe: params[fe]["item_effects"] for fe in on}
+                    ).T,
+                    "_thresholds": pd.DataFrame(
+                        {fe: params[fe]["threshold_effects"] for fe in on}
+                    ).T,
+                }
             elif m == "matrix":
-                tabs = {"": pd.concat({fe: params[fe] for fe in on}, names=[self.facet, "item"])}
+                tabs = {
+                    "": pd.concat(
+                        {fe: params[fe] for fe in on}, names=[self.facet, "item"]
+                    )
+                }
             else:
-                keys = ["lambda", "omega"] if m != "bistretch" else ["lambda", "omega_items", "omega_thresholds"]
+                keys = (
+                    ["lambda", "omega"]
+                    if m != "bistretch"
+                    else ["lambda", "omega_items", "omega_thresholds"]
+                )
                 tabs = {"": pd.DataFrame({fe: params[fe] for fe in on}).T[keys]}
             for suffix, tab in tabs.items():
                 setattr(self, f"facet_effects_mixed_{m}{suffix}", tab)
@@ -6307,11 +6859,15 @@ class MFRM(Rasch):
         self.items_mixed = pd.Series(delta, index=items_idx)
         self.thresholds_mixed = pd.Series(tau, index=thr)
         self.items, self.thresholds = self.items_mixed, self.thresholds_mixed
-        self.rater_params_mixed = {fe: (m, params[fe]) for fe, m in zip(facets, design.reported)}
+        self.rater_params_mixed = {
+            fe: (m, params[fe]) for fe, m in zip(facets, design.reported)
+        }
         self.anchor_cuts_mixed = self._anchor_cuts_table(design, theta)
         # each facet element's global effect: its mean effect over the item x threshold cells, whatever its
         # representation
-        self.global_effect_mixed = pd.Series(q["severity"], index=facets, name="Global effect")
+        self.global_effect_mixed = pd.Series(
+            q["severity"], index=facets, name="Global effect"
+        )
         self.rater_models = rater_models
         self.anchors_mixed = anchors
 
@@ -6325,7 +6881,7 @@ class MFRM(Rasch):
         moves the persons' origin), threshold-level facet effects summed (NaN at the markers), item parts of
         'bivector' / 'matrix' as the mean over the thresholds the data identify (sum of the effects over the
         free thresholds / sum of mult). Returns (d, thresholds)."""
-        R, I, K = self.no_of_facet_elements, self.no_of_items, self.max_score
+        K = self.max_score
         facets, items_idx = self.facet_names, self.responses.columns
         cols = range(1, K + 1)
         marks, mult, G = null["marks"], null["mult"], null["G"]
@@ -6337,28 +6893,42 @@ class MFRM(Rasch):
         S[:, :, ~free] = np.nan
         u = np.where(free, 1.0 / mult[free].sum(), 0.0)
         P = np.einsum("rih,h->ri", np.nan_to_num(S), u)
-        mi = pd.MultiIndex.from_product([facets, self.item_names], names=[self.facet, "item"])
+        mi = pd.MultiIndex.from_product(
+            [facets, self.item_names], names=[self.facet, "item"]
+        )
         full = pd.DataFrame(S.reshape(-1, K), index=mi, columns=cols)
         if model == "global":
             self.facet_effects_global = pd.Series(s[:, 0, 0], index=facets)
         elif model == "items":
-            self.facet_effects_items = pd.DataFrame(s[:, :, 0], index=facets, columns=items_idx)
+            self.facet_effects_items = pd.DataFrame(
+                s[:, :, 0], index=facets, columns=items_idx
+            )
         elif model == "thresholds":
-            self.facet_effects_thresholds = pd.DataFrame(S[:, 0, :], index=facets, columns=cols)
+            self.facet_effects_thresholds = pd.DataFrame(
+                S[:, 0, :], index=facets, columns=cols
+            )
         elif model == "matrix":
             self.facet_effects_matrix = full
-            self.marginal_facet_effects_items = pd.DataFrame(P, index=facets, columns=items_idx)
+            self.marginal_facet_effects_items = pd.DataFrame(
+                P, index=facets, columns=items_idx
+            )
             self.marginal_facet_effects_thresholds = pd.DataFrame(
-                (S - mult[None, None, :] * P[:, :, None]).mean(axis=1), index=facets, columns=cols
+                (S - mult[None, None, :] * P[:, :, None]).mean(axis=1),
+                index=facets,
+                columns=cols,
             )
         elif model == "bivector":
-            self.facet_effects_bivector_items = pd.DataFrame(P, index=facets, columns=items_idx)
+            self.facet_effects_bivector_items = pd.DataFrame(
+                P, index=facets, columns=items_idx
+            )
             self.facet_effects_bivector_thresholds = pd.DataFrame(
                 S[:, 0, :] - mult[None, :] * P[:, :1], index=facets, columns=cols
             )
             self.facet_effects_bivector = full
         elif model == "centrality":
-            self.facet_effects_centrality_full_vector = pd.DataFrame(S[:, 0, :], index=facets, columns=cols)
+            self.facet_effects_centrality_full_vector = pd.DataFrame(
+                S[:, 0, :], index=facets, columns=cols
+            )
         elif model == "pseudo_halo":
             pass  # item-level: lambda + (omega - 1) delta, as stored
         elif model == "bistretch":
@@ -6371,7 +6941,8 @@ class MFRM(Rasch):
 
     def _null_outputs(self, model, tau, s, null):
         """unused_categories='null': the reported shared thresholds and grid of facet element effects from the
-        fitted tau (K,) and s (R, I, K), as _store_null_effects (markers set to 0, their SEs to NaN later)."""
+        fitted tau (K,) and s (R, I, K), as _store_null_effects (markers set to 0, their SEs to NaN later).
+        """
         marks, mult, G = null["marks"], null["mult"], null["G"]
         free = marks == 0
         T = G @ tau
@@ -6396,10 +6967,13 @@ class MFRM(Rasch):
             Z[I + K :] = np.einsum("hk,rikp->rihp", G, Zs).reshape(R * I * K, -1)
         return Z
 
-    def _null_cell_thresholds(self, model, item_locations, thresholds, facet_effects, facets=None, items=None):
+    def _null_cell_thresholds(
+        self, model, item_locations, thresholds, facet_effects, facets=None, items=None
+    ):
         """unused_categories='null': each (facet element, item) cell's K thresholds, (R, I, K) for facets x
         items: mult[h] (delta_i + item-level facet effect) + the shared threshold + the threshold-level facet
-        effects at the free thresholds, the markers (-inf / +inf) elsewhere (see _store_null_effects)."""
+        effects at the free thresholds, the markers (-inf / +inf) elsewhere (see _store_null_effects).
+        """
         null = self._null_categories[model]
         marks, mult = null["marks"], null["mult"]
         free = marks == 0
@@ -6409,18 +6983,28 @@ class MFRM(Rasch):
         T = np.where(free, np.asarray(thresholds, float), 0.0)
         R, I, K = len(facets), len(items), len(T)
         if model == "global":
-            io = np.asarray(facet_effects.reindex(facets), float)[:, None] * np.ones((1, I))
+            io = np.asarray(facet_effects.reindex(facets), float)[:, None] * np.ones(
+                (1, I)
+            )
             S = np.zeros((R, I, K))
         elif model in ("items", "pseudo_halo"):
             io = facet_effects.reindex(index=facets, columns=items).to_numpy(float)
             S = np.zeros((R, I, K))
         elif model in ("thresholds", "centrality"):
             io = np.zeros((R, I))
-            S = np.broadcast_to(facet_effects.reindex(facets).to_numpy(float)[:, None, :], (R, I, K)).copy()
+            S = np.broadcast_to(
+                facet_effects.reindex(facets).to_numpy(float)[:, None, :], (R, I, K)
+            ).copy()
         else:
             io = np.zeros((R, I))
-            S = np.stack([facet_effects.loc[f].reindex(items).to_numpy(float) for f in facets])
-        b = mult[None, None, :] * (d[None, :, None] + io[:, :, None]) + T[None, None, :] + np.nan_to_num(S)
+            S = np.stack(
+                [facet_effects.loc[f].reindex(items).to_numpy(float) for f in facets]
+            )
+        b = (
+            mult[None, None, :] * (d[None, :, None] + io[:, :, None])
+            + T[None, None, :]
+            + np.nan_to_num(S)
+        )
         b[:, :, ~free] = marks[~free]
         return b
 
@@ -6867,20 +7451,37 @@ class MFRM(Rasch):
         test = rater_homogeneity_test
         if test is None:
             test = "screen" if est in ("cp-full-rcl", "cpat-rcl", "cml") else "cochran"
-        cochran_args = ("per_component", "robust_z_threshold", "no_of_samples", "constant", "method", "robust",
-                        "matrix_power", "log_lik_tol", "seed")
+        cochran_args = (
+            "per_component",
+            "robust_z_threshold",
+            "no_of_samples",
+            "constant",
+            "method",
+            "robust",
+            "matrix_power",
+            "log_lik_tol",
+            "seed",
+        )
         unknown = sorted(set(cochran_kw) - set(cochran_args))
         if unknown:
-            raise TypeError(f"check_anchor_homogeneity() got unexpected keyword argument(s) {unknown}.")
+            raise TypeError(
+                f"check_anchor_homogeneity() got unexpected keyword argument(s) {unknown}."
+            )
         if test in ("cochran", "robust"):
             if model is None:
                 raise ValueError(
                     f"check_anchor_homogeneity(rater_homogeneity_test={test!r}) needs model=: the representation "
                     f"whose anchor effects are compared, e.g. model='bivector'."
                 )
-            screen_only = dict(min_effect=(min_effect, 0.0), action=(action, "report"),
-                               min_anchors=(min_anchors, 2), estimation=(estimation, None), delta=(delta, None),
-                               delta_units=(delta_units, "width"), report=(report, "final"))
+            screen_only = dict(
+                min_effect=(min_effect, 0.0),
+                action=(action, "report"),
+                min_anchors=(min_anchors, 2),
+                estimation=(estimation, None),
+                delta=(delta, None),
+                delta_units=(delta_units, "width"),
+                report=(report, "final"),
+            )
             ignored = [k for k, (v, default) in screen_only.items() if v != default]
             if ignored:
                 warnings.warn(
@@ -6892,19 +7493,39 @@ class MFRM(Rasch):
             if isinstance(anchors, AnchorSet):
                 anchors = anchors.anchors
             return self._check_anchor_homogeneity_single(
-                model, list(anchors), rater_homogeneity_test=test, alpha=alpha,
-                correction=correction, threshold_constant=threshold_constant, **cochran_kw)
+                model,
+                list(anchors),
+                rater_homogeneity_test=test,
+                alpha=alpha,
+                correction=correction,
+                threshold_constant=threshold_constant,
+                **cochran_kw,
+            )
         if test != "screen":
-            raise ValueError("rater_homogeneity_test must be None, 'screen', 'cochran' or 'robust'.")
+            raise ValueError(
+                "rater_homogeneity_test must be None, 'screen', 'cochran' or 'robust'."
+            )
         if cochran_kw:
-            raise TypeError(f"check_anchor_homogeneity(rater_homogeneity_test='screen') received arguments for the "
-                            f"'cochran' test: {sorted(cochran_kw)}. To run the Cochran test, pass "
-                            f"rater_homogeneity_test='cochran'; the default check doesn't use these arguments.")
+            raise TypeError(
+                f"check_anchor_homogeneity(rater_homogeneity_test='screen') received arguments for the "
+                f"'cochran' test: {sorted(cochran_kw)}. To run the Cochran test, pass "
+                f"rater_homogeneity_test='cochran'; the default check doesn't use these arguments."
+            )
         if action not in ("report", "apply"):
             raise ValueError(f"action must be 'report' or 'apply', got {action!r}.")
-        check = AnchorCheck(self, anchors, est, alpha=alpha, correction=correction, min_effect=min_effect,
-                            min_anchors=min_anchors, threshold_constant=threshold_constant, delta=delta,
-                            delta_units=delta_units, report=report)
+        check = AnchorCheck(
+            self,
+            anchors,
+            est,
+            alpha=alpha,
+            correction=correction,
+            min_effect=min_effect,
+            min_anchors=min_anchors,
+            threshold_constant=threshold_constant,
+            delta=delta,
+            delta_units=delta_units,
+            report=report,
+        )
         self.anchor_check = check
         if action == "apply":
             check = check.apply_suggested()
@@ -7901,20 +8522,37 @@ class MFRM(Rasch):
         """
         model = self._MODEL_ALIASES.get(model, model)
         if se_correction not in ("kauermann-carroll", None):
-            raise ValueError(f"se_correction must be 'kauermann-carroll' or None, got {se_correction!r}.")
+            raise ValueError(
+                f"se_correction must be 'kauermann-carroll' or None, got {se_correction!r}."
+            )
         self._se_correction_opt = se_correction
         if no_data_se not in ("posterior", "nan"):
-            raise ValueError(f"no_data_se must be 'posterior' or 'nan', got {no_data_se!r}.")
+            raise ValueError(
+                f"no_data_se must be 'posterior' or 'nan', got {no_data_se!r}."
+            )
         self._no_data_se_opt = no_data_se
         joint = model == "mixed" and getattr(self, "_mixed_fit", False)
-        if joint and self.estimation_mixed != "pair-cpat" and se_method != "bootstrap" and not store_bootstrap:
+        if (
+            joint
+            and self.estimation_mixed != "pair-cpat"
+            and se_method != "bootstrap"
+            and not store_bootstrap
+        ):
             if se_method == "hessian" and self.estimation_mixed != "cml":
-                raise ValueError("se_method='hessian' needs model='mixed' calibrated with estimation='cml'.")
-            self.se_correction = self.se_correction_mixed = None if se_method == "hessian" else se_correction
+                raise ValueError(
+                    "se_method='hessian' needs model='mixed' calibrated with estimation='cml'."
+                )
+            self.se_correction = self.se_correction_mixed = (
+                None if se_method == "hessian" else se_correction
+            )
             self._mixed_std_errors(interval, hessian=se_method == "hessian")
             setattr(self, "_se_interval_mixed", interval)
             return
-        if joint and anchors is not None and set(anchors) != set(self.anchors_mixed or self.facet_names):
+        if (
+            joint
+            and anchors is not None
+            and set(anchors) != set(self.anchors_mixed or self.facet_names)
+        ):
             raise ValueError(
                 f"std_errors(model='mixed', anchors=...): the fit's frame is anchors={self.anchors_mixed}; refit "
                 f"with calibrate(model='mixed', rater_models=..., anchors=...) for another frame."
@@ -8078,9 +8716,16 @@ class MFRM(Rasch):
                     )
         collector.emit()
         if joint:
-            sev = np.array([np.asarray(x.global_effect_mixed.reindex(self.facet_names), float) for x in samples
-                            if hasattr(x, "global_effect_mixed")])
-            self.global_effect_se_mixed = pd.Series(np.nanstd(sev, axis=0, ddof=1), index=self.facet_names, name="SE")
+            sev = np.array(
+                [
+                    np.asarray(x.global_effect_mixed.reindex(self.facet_names), float)
+                    for x in samples
+                    if hasattr(x, "global_effect_mixed")
+                ]
+            )
+            self.global_effect_se_mixed = pd.Series(
+                np.nanstd(sev, axis=0, ddof=1), index=self.facet_names, name="SE"
+            )
 
         if store_bootstrap:
             setattr(self, f"_bootstrap_samples_{model}", samples)
@@ -8223,7 +8868,8 @@ class MFRM(Rasch):
         spread the ridge allows (the inverse penalised information, no_data_se='posterior') or NaN ('nan'), and
         the return value has kind='ridge'. Under 'pair-cpat' RSM's empty-category rule sets them, outside any
         likelihood: NaN under either option, and when every width is set so is every threshold. Intervals are
-        estimate +/- z * SE. Returns dict(widths=[...], thresholds=[...][, kind]), empty if none."""
+        estimate +/- z * SE. Returns dict(widths=[...], thresholds=[...][, kind]), empty if none.
+        """
         from raschpy import _rcl
 
         K = self.max_score
@@ -8235,11 +8881,15 @@ class MFRM(Rasch):
         empty = [j for j in range(1, K) if counts[j] == 0]
         if not empty:
             return {}
-        widths = sorted({k for j in empty for k in (j - 1, j, j + 1) if 1 <= k <= K - 1})
+        widths = sorted(
+            {k for j in empty for k in (j - 1, j, j + 1) if 1 <= k <= K - 1}
+        )
         thresholds = sorted({k for j in empty for k in (j, j + 1)})
         rcl = est in ("cp-full-rcl", "cpat-rcl")
         if not rcl and len(widths) == K - 1:
-            thresholds = list(range(1, K + 1))  # every width set by the rule: so is the whole threshold set
+            thresholds = list(
+                range(1, K + 1)
+            )  # every width set by the rule: so is the whole threshold set
         post_w = post_t = None
         if rcl and getattr(self, "_no_data_se_opt", "posterior") == "posterior":
             Vw = self._rcl_width_posterior(model)
@@ -8260,7 +8910,11 @@ class MFRM(Rasch):
                 if v is not None:
                     v = np.array(v, dtype=float)
                     for k in thresholds:
-                        v[k - 1] = thr[k - 1] + sign * z * ts[k - 1] if z is not None else np.nan
+                        v[k - 1] = (
+                            thr[k - 1] + sign * z * ts[k - 1]
+                            if z is not None
+                            else np.nan
+                        )
                     setattr(self, f"{prefix}threshold_{bound}_{model}", v)
         wv = np.diff(thr)
         ws = getattr(self, f"{prefix}cat_width_se_{model}", None)
@@ -8274,7 +8928,11 @@ class MFRM(Rasch):
                 if isinstance(v, dict):
                     v = dict(v)
                     for k in widths:
-                        v[k] = float(wv[k - 1] + sign * z * ws[k]) if z is not None else np.nan
+                        v[k] = (
+                            float(wv[k - 1] + sign * z * ws[k])
+                            if z is not None
+                            else np.nan
+                        )
                     setattr(self, f"{prefix}cat_width_{name}_{model}", v)
         out = dict(widths=widths, thresholds=thresholds)
         if rcl:
@@ -8283,7 +8941,8 @@ class MFRM(Rasch):
 
     def _rcl_width_posterior(self, model):
         """(K-1, K-1) covariance of the shared category widths from the inverse negative penalised Hessian of the
-        model's 'cp-full-rcl' / 'cpat-rcl' fit (the spread the penalties allow), as RSM's; None without one."""
+        model's 'cp-full-rcl' / 'cpat-rcl' fit (the spread the penalties allow), as RSM's; None without one.
+        """
         from raschpy import _rcl
 
         fit = getattr(self, "_rcl_fits", {}).get(model)
@@ -8301,7 +8960,9 @@ class MFRM(Rasch):
             free = np.ones(sm.p, bool)
             free[list(fit.get("fixed", []))] = False
             full = np.zeros((sm.p, sm.p))
-            full[np.ix_(free, free)] = np.linalg.pinv(-sm.evaluate(theta)["H"][np.ix_(free, free)])
+            full[np.ix_(free, free)] = np.linalg.pinv(
+                -sm.evaluate(theta)["H"][np.ix_(free, free)]
+            )
             return full[sm.tau_cols, sm.tau_cols]
         return None
 
@@ -8322,7 +8983,11 @@ class MFRM(Rasch):
         if getattr(self, "_no_data_se_opt", "posterior") == "posterior":
             fit = self._rcl_fits[model]
             V, _, _, _ = self._cml_covariance_theta(model, posterior=True)
-            sl = fit["cm"].slices["tau"] if fit["kind"] == "cml-cell" else fit["sm"].tau_cols
+            sl = (
+                fit["cm"].slices["tau"]
+                if fit["kind"] == "cml-cell"
+                else fit["sm"].tau_cols
+            )
             Vw = V[sl, sl]
             T = _rcl.threshold_basis(K)
             post_w = np.sqrt(np.clip(np.diag(Vw), 0, None))
@@ -8372,8 +9037,12 @@ class MFRM(Rasch):
                     else "their SEs are NaN (no_data_se='nan'); no_data_se='posterior' gives the spread "
                     "the ridge allows"
                 )
-                + (". Next to an unused middle category the estimated width is negative whatever the "
-                   "truth, so it is not evidence of disordered thresholds." if cml else "."),
+                + (
+                    ". Next to an unused middle category the estimated width is negative whatever the "
+                    "truth, so it is not evidence of disordered thresholds."
+                    if cml
+                    else "."
+                ),
                 UserWarning,
                 stacklevel=4,
             )
@@ -8406,7 +9075,9 @@ class MFRM(Rasch):
                 Zs[:, cm.slices["delta"]] = 0.0
                 Zs[:, cm.slices["tau"]] = 0.0
                 if model not in self._ITEM_LEVEL:
-                    Zs = np.einsum("hk,rikp->rihp", fit["null"]["G"], Zs.reshape(R, I, K, -1)).reshape(R * I * K, -1)
+                    Zs = np.einsum(
+                        "hk,rikp->rihp", fit["null"]["G"], Zs.reshape(R, I, K, -1)
+                    ).reshape(R * I * K, -1)
                 Zs = Zs @ fit["V"]
                 Cs = Zs @ Vp @ Zs.T
                 if model not in self._ITEM_LEVEL:
@@ -8427,7 +9098,8 @@ class MFRM(Rasch):
         """std_errors(no_data_se=): the facet element effects the data do not inform (_no_data_cells), whose
         values the ridge alone sets (cp-full-rcl / cpat-rcl) or the smoothing does ('pair-cpat'): the SE (and
         normal interval) from the information including the ridge ('posterior', RCL only) or NaN ('nan', and
-        always without an RCL fit). Records self.no_data_parameters[model]; one UserWarning names them."""
+        always without an RCL fit). Records self.no_data_parameters[model]; one UserWarning names them.
+        """
         opt = getattr(self, "_no_data_se_opt", "posterior")
         if "no_data_parameters" not in self.__dict__:
             self.no_data_parameters = {}
@@ -8443,10 +9115,19 @@ class MFRM(Rasch):
                 self._warn_no_data_shared(model, shared)
             self.no_data_parameters = nd
             return
-        R, I, K = self.no_of_facet_elements, self.no_of_items, self.max_score
-        facets, items, cols = list(self.facet_names), list(self.responses.columns), list(range(1, K + 1))
+        I, K = self.no_of_items, self.max_score
+        facets, items, cols = (
+            list(self.facet_names),
+            list(self.responses.columns),
+            list(range(1, K + 1)),
+        )
         Cs = self._rcl_posterior_cells(model) if opt == "posterior" else None
-        kind = "ridge" if (getattr(self, "_rcl_fits", {}).get(model) or {}).get("kind") in ("cell", "cml-cell") else "rule"
+        kind = (
+            "ridge"
+            if (getattr(self, "_rcl_fits", {}).get(model) or {}).get("kind")
+            in ("cell", "cml-cell")
+            else "rule"
+        )
         z = self._se_quantile(interval) if interval else None
         L = np.eye(K) - np.full((K, K), 1 / K)
 
@@ -8454,14 +9135,23 @@ class MFRM(Rasch):
             return np.sqrt(max(Cs[r, i, h, r, i, h], 0.0)) if Cs is not None else np.nan
 
         def item_part(r, i):
-            return np.sqrt(max(Cs[r, i, :, r, i, :].sum() / K**2, 0.0)) if Cs is not None else np.nan
+            return (
+                np.sqrt(max(Cs[r, i, :, r, i, :].sum() / K**2, 0.0))
+                if Cs is not None
+                else np.nan
+            )
 
         def thr_part(r, h, over_items):
             if Cs is None:
                 return np.nan
             if over_items:
                 A = np.kron(np.full((1, I), 1 / I), L)
-                return np.sqrt(max((A @ Cs[r, :, :, r, :, :].reshape(I * K, I * K) @ A.T)[h, h], 0.0))
+                return np.sqrt(
+                    max(
+                        (A @ Cs[r, :, :, r, :, :].reshape(I * K, I * K) @ A.T)[h, h],
+                        0.0,
+                    )
+                )
             return np.sqrt(max((L @ Cs[r, 0, :, r, 0, :] @ L.T)[h, h], 0.0))
 
         def patch(name, entries, est_name=None):
@@ -8476,27 +9166,54 @@ class MFRM(Rasch):
         listed = dict(cells=[], thresholds=[])
         sev = getattr(self, self._sev_attr(model, anchor=bool(prefix)), None)
         if model == "items":
-            ent = [((facets[r], items[i]), item_part(r, i)) for r, i in zip(*np.nonzero(item_free))]
+            ent = [
+                ((facets[r], items[i]), item_part(r, i))
+                for r, i in zip(*np.nonzero(item_free))
+            ]
             patch(f"{prefix}rater_se_items", ent)
-            listed["cells"] = [(facets[r], items[i]) for r, i in zip(*np.nonzero(item_free))]
+            listed["cells"] = [
+                (facets[r], items[i]) for r, i in zip(*np.nonzero(item_free))
+            ]
         elif model == "thresholds":
-            ent = [((facets[r], cols[h]), cell(r, 0, h)) for r, h in zip(*np.nonzero(thr_free))]
+            ent = [
+                ((facets[r], cols[h]), cell(r, 0, h))
+                for r, h in zip(*np.nonzero(thr_free))
+            ]
             patch(f"{prefix}rater_se_thresholds", ent)
-            listed["thresholds"] = [(facets[r], cols[h]) for r, h in zip(*np.nonzero(thr_free))]
+            listed["thresholds"] = [
+                (facets[r], cols[h]) for r, h in zip(*np.nonzero(thr_free))
+            ]
         elif model in ("bivector", "matrix"):
-            ent_i = [((facets[r], items[i]), item_part(r, i)) for r, i in zip(*np.nonzero(item_free))]
-            ent_t = [((facets[r], cols[h]), thr_part(r, h, model == "matrix")) for r, h in zip(*np.nonzero(thr_free))]
+            ent_i = [
+                ((facets[r], items[i]), item_part(r, i))
+                for r, i in zip(*np.nonzero(item_free))
+            ]
+            ent_t = [
+                ((facets[r], cols[h]), thr_part(r, h, model == "matrix"))
+                for r, h in zip(*np.nonzero(thr_free))
+            ]
             patch(f"{prefix}rater_se_marginal_items", ent_i)
             patch(f"{prefix}rater_se_marginal_thresholds", ent_t)
             if model == "bivector":
                 patch(f"{prefix}rater_se_bivector", ent_i)
             else:
                 free = item_free[:, :, None] | thr_free[:, None, :]
-                ent = [(((facets[r], items[i]), cols[h]), cell(r, i, h)) for r, i, h in zip(*np.nonzero(free))]
+                ent = [
+                    (((facets[r], items[i]), cols[h]), cell(r, i, h))
+                    for r, i, h in zip(*np.nonzero(free))
+                ]
                 patch(f"{prefix}rater_se_matrix", ent)
-            listed["cells"] = [(facets[r], items[i]) for r, i in zip(*np.nonzero(item_free))]
-            listed["thresholds"] = [(facets[r], cols[h]) for r, h in zip(*np.nonzero(thr_free))]
-        if z is not None and model in ("items", "thresholds", "matrix") and sev is not None:
+            listed["cells"] = [
+                (facets[r], items[i]) for r, i in zip(*np.nonzero(item_free))
+            ]
+            listed["thresholds"] = [
+                (facets[r], cols[h]) for r, h in zip(*np.nonzero(thr_free))
+            ]
+        if (
+            z is not None
+            and model in ("items", "thresholds", "matrix")
+            and sev is not None
+        ):
             se = getattr(self, f"{prefix}rater_se_{model}")
             est = sev.reindex(index=se.index, columns=se.columns)
             setattr(self, f"{prefix}rater_low_{model}", est - z * se)
@@ -8510,25 +9227,38 @@ class MFRM(Rasch):
 
     def _warn_no_data_cells(self, model, listed, kind, opt):
         """One UserWarning naming the facet element effects the data do not inform (listed: cells, thresholds),
-        set by the ridge (kind 'ridge') or the smoothing ('rule'), and what their SEs are (opt: no_data_se)."""
+        set by the ridge (kind 'ridge') or the smoothing ('rule'), and what their SEs are (opt: no_data_se).
+        """
         shown = []
         if listed["cells"]:
             n = len(listed["cells"])
-            shown.append(f"{n} {self.facet_label} x item cell{'s' if n > 1 else ''} with no responses, e.g. "
-                         + ", ".join(f"{a}/{b}" for a, b in listed["cells"][:5]))
+            shown.append(
+                f"{n} {self.facet_label} x item cell{'s' if n > 1 else ''} with no responses, e.g. "
+                + ", ".join(f"{a}/{b}" for a, b in listed["cells"][:5])
+            )
         if listed["thresholds"]:
             n = len(listed["thresholds"])
-            shown.append(f"{n} {self.facet_label} threshold{'s' if n > 1 else ''} next to a score category "
-                         f"the {self.facet_label} never used, e.g. " + ", ".join(f"{a}/{b}" for a, b in listed["thresholds"][:5]))
+            shown.append(
+                f"{n} {self.facet_label} threshold{'s' if n > 1 else ''} next to a score category "
+                f"the {self.facet_label} never used, e.g. "
+                + ", ".join(f"{a}/{b}" for a, b in listed["thresholds"][:5])
+            )
         if kind == "rule" or opt == "nan":
-            what = ("their SEs are NaN" + (" (no_data_se='nan')" if kind == "ridge" else
-                    " (set by the smoothing, with no fit to give a spread)")
-                    + ", so they are left out of confidence intervals and tests, and DIF or misfit in them cannot "
-                    "be found" + ("; no_data_se='posterior' keeps them, with the SEs the ridge allows." if kind == "ridge" else "."))
+            what = "their SEs are NaN" + (
+                " (no_data_se='nan')"
+                if kind == "ridge"
+                else " (set by the smoothing, with no fit to give a spread)"
+            ) + ", so they are left out of confidence intervals and tests, and DIF or misfit in them cannot " "be found" + (
+                "; no_data_se='posterior' keeps them, with the SEs the ridge allows."
+                if kind == "ridge"
+                else "."
+            )
         else:
-            what = ("their SEs are those the ridge allows (no_data_se='posterior'), not sampling error: tests on "
-                    "them are conservative and their estimates lean towards no effect, so effects in them may be "
-                    "missed. no_data_se='nan' leaves them out instead.")
+            what = (
+                "their SEs are those the ridge allows (no_data_se='posterior'), not sampling error: tests on "
+                "them are conservative and their estimates lean towards no effect, so effects in them may be "
+                "missed. no_data_se='nan' leaves them out instead."
+            )
         warnings.warn(
             f"model={model!r}: the data do not inform some {self.facet_label} effects (see "
             f"no_data_parameters): {'; '.join(shown)}. Their values are set by the "
@@ -8605,15 +9335,27 @@ class MFRM(Rasch):
             H = fit["hessian"]
             bread = fit["info"]  # includes the bilinear term and the penalty
         Binv = np.linalg.pinv(bread, hermitian=True)
-        kc = self._kc_on() and not (posterior or getattr(self, "_cml_se_hessian", False))
-        _, meat = _esf.cml_sandwich(Xv, J, b, Ks, hessian=H, small_sample=kc, kc_scores=self._kc_scores,
-                                    bread_inv=Binv)
+        kc = self._kc_on() and not (
+            posterior or getattr(self, "_cml_se_hessian", False)
+        )
+        _, meat = _esf.cml_sandwich(
+            Xv,
+            J,
+            b,
+            Ks,
+            hessian=H,
+            small_sample=kc,
+            kc_scores=self._kc_scores,
+            bread_inv=Binv,
+        )
         if posterior or getattr(self, "_cml_se_hessian", False):
             V = Binv
         else:
             V = Binv @ meat @ Binv
         if fit["kind"] == "cml-cell" and "null" in fit:
-            J = fit["cm"].jacobian()  # theta (base) coordinates; V is over the reduced ones (theta = V phi)
+            J = fit[
+                "cm"
+            ].jacobian()  # theta (base) coordinates; V is over the reduced ones (theta = V phi)
         return V, np.ones(len(theta), bool), _rcl.null_directions(bread), J
 
     def _grid_influence(self, model):
@@ -8630,10 +9372,17 @@ class MFRM(Rasch):
         from raschpy import _esf, _rcl
 
         fit = getattr(self, "_rcl_fits", {}).get(model)
-        if not fit or fit.get("kind") not in ("cell", "stretch", "cml-cell", "cml-stretch") or "null" in fit \
-                or fit.get("null") is not None:
+        if (
+            not fit
+            or fit.get("kind") not in ("cell", "stretch", "cml-cell", "cml-stretch")
+            or "null" in fit
+            or fit.get("null") is not None
+        ):
             return None
-        if fit["kind"] in ("cell", "stretch") and self._rcl_sandwich_obstacle(model) is not None:
+        if (
+            fit["kind"] in ("cell", "stretch")
+            and self._rcl_sandwich_obstacle(model) is not None
+        ):
             return None
         R, I, K = self.no_of_facet_elements, self.no_of_items, int(self.max_score)
         X = self.responses.to_numpy(dtype=np.float64).reshape(R, -1, I)
@@ -8673,12 +9422,26 @@ class MFRM(Rasch):
                 if _rcl.null_directions(Bf).shape[1]:
                     return None
                 bgrid = cm.grid(theta)
-                G = (_rcl.person_grid_scores(bgrid, X, K, st["drop_widths"]) if st.get("full_empty") is None
-                     else _rcl.full_person_grid_scores(bgrid, X, K, st["drop_widths"], st["full_empty"]))
+                G = (
+                    _rcl.person_grid_scores(bgrid, X, K, st["drop_widths"])
+                    if st.get("full_empty") is None
+                    else _rcl.full_person_grid_scores(
+                        bgrid, X, K, st["drop_widths"], st["full_empty"]
+                    )
+                )
                 Binv = np.linalg.pinv(Bf)
                 U = G.reshape(G.shape[0], -1) @ J[:, free]
                 if self._kc_on():
-                    U = _rcl.kc_grid_scores(U, bgrid, X, K, J[:, free], Binv, st["drop_widths"], st.get("full_empty"))
+                    U = _rcl.kc_grid_scores(
+                        U,
+                        bgrid,
+                        X,
+                        K,
+                        J[:, free],
+                        Binv,
+                        st["drop_widths"],
+                        st.get("full_empty"),
+                    )
                 IF = U @ Binv
             finally:
                 _rcl.release_state(info)
@@ -8687,9 +9450,18 @@ class MFRM(Rasch):
             free = np.ones(sm.p, bool)
             free[list(fit["fixed"])] = False
             d, tau, lam, wI, wT = sm.unpack(theta)
-            bgrid = lam[:, None, None] + wI[:, None, None] * d[None, :, None] + wT[:, None, None] * tau[None, None, :]
-            G = (_rcl.person_grid_scores(bgrid, X, K, fit["split"]) if sm.full_empty is None
-                 else _rcl.full_person_grid_scores(bgrid, X, K, fit["split"], sm.full_empty))
+            bgrid = (
+                lam[:, None, None]
+                + wI[:, None, None] * d[None, :, None]
+                + wT[:, None, None] * tau[None, None, :]
+            )
+            G = (
+                _rcl.person_grid_scores(bgrid, X, K, fit["split"])
+                if sm.full_empty is None
+                else _rcl.full_person_grid_scores(
+                    bgrid, X, K, fit["split"], sm.full_empty
+                )
+            )
             J = _rcl.stretch_grid_jacobian(sm, theta) @ sm.M[:, free]
             Bf = -sm.evaluate(theta)["H"][np.ix_(free, free)]
             if _rcl.null_directions(Bf).shape[1]:
@@ -8697,7 +9469,9 @@ class MFRM(Rasch):
             Binv = np.linalg.pinv(Bf)
             U = G.reshape(G.shape[0], -1) @ J
             if self._kc_on():
-                U = _rcl.kc_grid_scores(U, bgrid, X, K, J, Binv, fit["split"], sm.full_empty)
+                U = _rcl.kc_grid_scores(
+                    U, bgrid, X, K, J, Binv, fit["split"], sm.full_empty
+                )
             IF = U @ Binv
         # from the coordinates to the effects: the grid's derivative less its item-location and threshold parts
         if fit["kind"] in ("cell", "cml-cell"):
@@ -8714,14 +9488,21 @@ class MFRM(Rasch):
             oD, oT, oL, oI, oW = sm.off
 
             def effects(phi):
-                d, tau, lam = phi[oD: oD + I], phi[oT: oT + K], phi[oL: oL + R]
-                wI, wT = phi[oI: oI + R], phi[oW: oW + R]
-                return (lam[:, None, None] + (wI[:, None, None] - 1) * d[None, :, None]
-                        + (wT[:, None, None] - 1) * tau[None, None, :]).ravel()
+                d, tau, lam = phi[oD : oD + I], phi[oT : oT + K], phi[oL : oL + R]
+                wI, wT = phi[oI : oI + R], phi[oW : oW + R]
+                return (
+                    lam[:, None, None]
+                    + (wI[:, None, None] - 1) * d[None, :, None]
+                    + (wT[:, None, None] - 1) * tau[None, None, :]
+                ).ravel()
 
             h = 1e-6
-            F = np.column_stack([(effects(phi0 + h * e) - effects(phi0 - h * e)) / (2 * h)
-                                 for e in np.eye(len(phi0))])
+            F = np.column_stack(
+                [
+                    (effects(phi0 + h * e) - effects(phi0 - h * e)) / (2 * h)
+                    for e in np.eye(len(phi0))
+                ]
+            )
             Zs = F @ Mf
         return IF @ Zs.T
 
@@ -8735,7 +9516,9 @@ class MFRM(Rasch):
         fit = self._rcl_fits[model]
         if fit["kind"] in ("cml-cell", "cml-stretch"):
             if not getattr(self, f"convergence_{model}")["converged"]:
-                return "the calibration did not converge, and the sandwich assumes it did"
+                return (
+                    "the calibration did not converge, and the sandwich assumes it did"
+                )
             return None  # unidentified directions get NaN in the sandwich itself
         x = self.responses.to_numpy(dtype=float)
         empty = [c for c in range(self.max_score + 1) if (x == c).sum() == 0]
@@ -8791,7 +9574,9 @@ class MFRM(Rasch):
             cm, theta = fit["cm"], fit["theta"]
             if fit["kind"] == "cell":
                 info = fit["info"]
-                V, free, null = _rcl.cell_sandwich(cm, theta, info, X, K, small_sample=self._kc_on())
+                V, free, null = _rcl.cell_sandwich(
+                    cm, theta, info, X, K, small_sample=self._kc_on()
+                )
                 J = info["_state"]["J"]
             Z = np.zeros((I + K + n_s, cm.p))
             Z[:I, cm.slices["delta"]] = cm._NI
@@ -8813,7 +9598,13 @@ class MFRM(Rasch):
             sm, theta = fit["sm"], fit["theta"]
             if fit["kind"] == "stretch":
                 V, free, null = _rcl.stretch_sandwich(
-                    sm, theta, X, K, fixed=fit["fixed"], drop_widths=fit["split"], small_sample=self._kc_on()
+                    sm,
+                    theta,
+                    X,
+                    K,
+                    fixed=fit["fixed"],
+                    drop_widths=fit["split"],
+                    small_sample=self._kc_on(),
                 )
             null_fit = fit.get("null")
             if null_fit is not None:  # MarkedDesign: theta = V phi on the base design
@@ -9521,7 +10312,9 @@ class MFRM(Rasch):
                 f"rater_models=..., anchors={list(anchors)})."
             )
         done = hasattr(self, "se_method_mixed")
-        stored = getattr(self, "_se_interval_mixed", getattr(self, "_bootstrap_interval_mixed", None))
+        stored = getattr(
+            self, "_se_interval_mixed", getattr(self, "_bootstrap_interval_mixed", None)
+        )
         if not done or (interval is not None and (interval or None) != stored):
             kw = {"se_method": self.se_method_mixed} if done else {}
             self.std_errors(model="mixed", interval=interval or None, **kw)
@@ -9529,14 +10322,28 @@ class MFRM(Rasch):
             r"^(item|threshold|cat_width|rater|global_effect)_(se|low|high)_mixed$|^rater_params_se_mixed$|"
             r"^rater_se_mixed_\w+$|^se_covariance_mixed$"
         )
-        has_interval = bool(getattr(self, "_se_interval_mixed", getattr(self, "_bootstrap_interval_mixed", None)))
+        has_interval = bool(
+            getattr(
+                self,
+                "_se_interval_mixed",
+                getattr(self, "_bootstrap_interval_mixed", None),
+            )
+        )
         for name in [n for n in vars(self) if pat.match(n)]:
             bound = name.endswith(("_low_mixed", "_high_mixed"))
-            setattr(self, f"anchor_{name}", getattr(self, name) if has_interval or not bound else None)
+            setattr(
+                self,
+                f"anchor_{name}",
+                getattr(self, name) if has_interval or not bound else None,
+            )
         if hasattr(self, "item_se_mixed"):
             self.anchor_item_se = self.item_se_mixed
             for b in ("low", "high"):
-                setattr(self, f"anchor_item_{b}", getattr(self, f"anchor_item_{b}_mixed", None))
+                setattr(
+                    self,
+                    f"anchor_item_{b}",
+                    getattr(self, f"anchor_item_{b}_mixed", None),
+                )
 
     def anchor_std_errors(
         self,
@@ -10828,9 +11635,7 @@ class MFRM(Rasch):
         self, score, anchor=False, items=None, facet_elements=None, **kw
     ):
         """Alias for score_lookup(..., model='mixed'). See score_lookup for full documentation."""
-        return self.score_lookup(
-            score, "mixed", anchor, items, facet_elements, **kw
-        )
+        return self.score_lookup(score, "mixed", anchor, items, facet_elements, **kw)
 
     def score_lookup_table(
         self,
@@ -11125,10 +11930,19 @@ class MFRM(Rasch):
         _, thresholds, facet_effects = self._get_params(model, anchor=False)
         item_names, facets = list(self.item_names), list(self.facet_names)
         if model in getattr(self, "_null_categories", {}):
-            B = self._null_cell_thresholds(model, self._items_for(model), thresholds, facet_effects)
+            B = self._null_cell_thresholds(
+                model, self._items_for(model), thresholds, facet_effects
+            )
             persons = self.responses.index.get_level_values(1).unique()
-            cols = [self.responses.loc[r].reindex(persons)[item_names].values for r in facets]
-            return np.hstack(cols).astype(float), [B[r, i] for r in range(len(facets)) for i in range(len(item_names))], persons
+            cols = [
+                self.responses.loc[r].reindex(persons)[item_names].values
+                for r in facets
+            ]
+            return (
+                np.hstack(cols).astype(float),
+                [B[r, i] for r in range(len(facets)) for i in range(len(item_names))],
+                persons,
+            )
         logn, _ = self._cat_probs_mfrm(
             np.zeros(1),
             item_names,
@@ -11231,11 +12045,21 @@ class MFRM(Rasch):
         return out
 
     def _mfrm_conditional_extras(
-        self, model, st, Xv, thr, prep, persons, samples, seed, restscore_p_method="studentised"
+        self,
+        model,
+        st,
+        Xv,
+        thr,
+        prep,
+        persons,
+        samples,
+        seed,
+        restscore_p_method="studentised",
     ):
         """fit_statistics(conditional=True): item and facet element restscore tables (each gamma tested against
         its conditional Monte Carlo distribution, from the same draws at the null fit of _conditional_null; see
-        _restscore_table), person p-values. Returns _conditional_null's (thresholds, fit used)."""
+        _restscore_table), person p-values. Returns _conditional_null's (thresholds, fit used).
+        """
         from raschpy import _esf
 
         items, facets = list(self.item_names), list(self.facet_names)
@@ -11243,14 +12067,23 @@ class MFRM(Rasch):
         null = self._conditional_null(model, thr)
         col = np.arange(R * I)  # virtual items, facet element-major
         sims_i, sims_r = _esf.restscore_monte_carlo(
-            Xv, null[0], [len(b) for b in thr], [col % I, col // I], int(samples), self._restscore_rng(seed)
+            Xv,
+            null[0],
+            [len(b) for b in thr],
+            [col % I, col // I],
+            int(samples),
+            self._restscore_rng(seed),
         )
         for who, labels, sims in (("item", items, sims_i), ("rater", facets, sims_r)):
             setattr(
                 self,
                 f"{who}_restscore_table_{model}",
                 self._restscore_table(
-                    st[f"{who}_gamma"], st[f"{who}_gamma_exp"], st[f"{who}_gamma_se"], sims, labels,
+                    st[f"{who}_gamma"],
+                    st[f"{who}_gamma_exp"],
+                    st[f"{who}_gamma_se"],
+                    sims,
+                    labels,
                     restscore_p_method,
                 ),
             )
@@ -11264,7 +12097,9 @@ class MFRM(Rasch):
         )
         return null
 
-    def _mfrm_conditional_bootstrap(self, model, obs, Xv, thr, prep, persons, B, seed, null=None):
+    def _mfrm_conditional_bootstrap(
+        self, model, obs, Xv, thr, prep, persons, B, seed, null=None
+    ):
         """
         Parametric bootstrap for MFRM conditional fit: B datasets simulated from the 'cp-full-rcl' fit
         (_conditional_null) given each person's total over all their ratings (virtual items), each recalibrated with the object's settings
@@ -11429,8 +12264,12 @@ class MFRM(Rasch):
             sim = m._virtual_items(model)[1]
         except (ValueError, np.linalg.LinAlgError):
             sim = None
-        if sim is not None and len(sim) == len(thr) and all(
-            len(a) == len(b) and np.all(np.isfinite(a)) for a, b in zip(sim, thr)
+        if (
+            sim is not None
+            and len(sim) == len(thr)
+            and all(
+                len(a) == len(b) and np.all(np.isfinite(a)) for a, b in zip(sim, thr)
+            )
         ):
             return sim, "cp-full-rcl"
         warnings.warn(
@@ -11460,31 +12299,45 @@ class MFRM(Rasch):
         obs = ~np.isnan(Xv)
         tot = np.where(obs, Xv, 0).sum(1)
         Xk = Xv[(tot > 0) & (tot < obs.sum(1) * K)]
-        warned = getattr(self, "_unused_warned", set())  # named by calibrate()'s warnings
+        warned = getattr(
+            self, "_unused_warned", set()
+        )  # named by calibrate()'s warnings
         cats = [k for k in range(K + 1) if not np.any(Xk == k) and k not in warned]
         fix = "collapse the unused categories"
         if cats:
-            what = (f"score categor{'ies' if len(cats) > 1 else 'y'} "
-                    f"{', '.join(map(str, cats))} in any rating")
-            fix += (", or use estimation='cml' with unused_categories='null', which gives an unused "
-                    "category probability zero")
+            what = (
+                f"score categor{'ies' if len(cats) > 1 else 'y'} "
+                f"{', '.join(map(str, cats))} in any rating"
+            )
+            fix += (
+                ", or use estimation='cml' with unused_categories='null', which gives an unused "
+                "category probability zero"
+            )
         else:
             if model == "mixed":
-                own = [r for r, f in enumerate(facets)
-                       if self.rater_models.get(f) in self._OWN_THRESHOLD_MODELS]
+                own = [
+                    r
+                    for r, f in enumerate(facets)
+                    if self.rater_models.get(f) in self._OWN_THRESHOLD_MODELS
+                ]
             else:
                 own = range(len(facets)) if model in self._OWN_THRESHOLD_MODELS else []
             unused = []
             for r in own:
                 block = Xk[:, r * I : (r + 1) * I]
                 if np.any(~np.isnan(block)):
-                    unused += [(facets[r], k) for k in range(K + 1)
-                               if not np.any(block == k) and (facets[r], k) not in warned]
+                    unused += [
+                        (facets[r], k)
+                        for k in range(K + 1)
+                        if not np.any(block == k) and (facets[r], k) not in warned
+                    ]
             if not unused:
                 return
             listed = ", ".join(f"{a} ({k})" for a, k in unused[:5])
-            what = (f"{len(unused)} {self.facet_label} score categor{'ies' if len(unused) > 1 else 'y'} "
-                    f"({self.facet_label} (category)): {listed}{', ...' if len(unused) > 5 else ''}")
+            what = (
+                f"{len(unused)} {self.facet_label} score categor{'ies' if len(unused) > 1 else 'y'} "
+                f"({self.facet_label} (category)): {listed}{', ...' if len(unused) > 5 else ''}"
+            )
         warnings.warn(
             f"fit_statistics(conditional=True): no person with a non-extreme total used {what}. The "
             f"thresholds next to an unused category are set by the smoothing or the ridge, not the data, so "
@@ -12175,9 +13028,17 @@ class MFRM(Rasch):
         # ratings (the facet element x item virtual items; persons cancel), replacing the residual-based one
         Xv, thr, persons = self._virtual_items(model)
         cinf = pd.Series(self._conditional_infit(Xv, thr), index=persons)
-        setattr(self, f"person_infit_conditional_{model}", cinf.rename("Conditional infit MS"))
+        setattr(
+            self,
+            f"person_infit_conditional_{model}",
+            cinf.rename("Conditional infit MS"),
+        )
         csem = getattr(self, f"csem_vector_{model}")
-        setattr(self, f"rsem_vector_{model}", csem * np.sqrt(cinf.reindex(csem.index).fillna(1.0)))
+        setattr(
+            self,
+            f"rsem_vector_{model}",
+            csem * np.sqrt(cinf.reindex(csem.index).fillna(1.0)),
+        )
 
     def person_fit_statistics_global(self, **kw):
         """Alias for person_fit_statistics(model='global'). See person_fit_statistics for full documentation."""
@@ -12258,8 +13119,12 @@ class MFRM(Rasch):
         # person separation and reliability: the main figures from Wright's realistic SEs (person infit conditional
         # on the total, so unbiased when the data fit), the _model figures from the model SEs
         rsems = getattr(self, f"rsem_vector_{model}")
-        results_model = self.test_fit_statistics(person_locations, getattr(self, f"csem_vector_{model}"), model=model)
-        for name, val in zip(("psi", "person_strata", "person_reliability"), results_model[3:]):
+        results_model = self.test_fit_statistics(
+            person_locations, getattr(self, f"csem_vector_{model}"), model=model
+        )
+        for name, val in zip(
+            ("psi", "person_strata", "person_reliability"), results_model[3:]
+        ):
             setattr(self, f"{name}_model_{model}", val)
         results = self.test_fit_statistics(person_locations, rsems, model=model)
         for name, val in zip(
@@ -12650,11 +13515,27 @@ class MFRM(Rasch):
                     f"restscore_p_method must be 'studentised' or 'monte-carlo', got {restscore_p_method!r}."
                 )
             null = self._mfrm_conditional_extras(
-                model, cstats, Xv, thr, prep, persons, conditional_samples, seed, restscore_p_method
+                model,
+                cstats,
+                Xv,
+                thr,
+                prep,
+                persons,
+                conditional_samples,
+                seed,
+                restscore_p_method,
             )
             if bootstrap_samples:
                 self._mfrm_conditional_bootstrap(
-                    model, cstats, Xv, thr, prep, persons, int(bootstrap_samples), seed, null=null
+                    model,
+                    cstats,
+                    Xv,
+                    thr,
+                    prep,
+                    persons,
+                    int(bootstrap_samples),
+                    seed,
+                    null=null,
                 )
         elif bootstrap_samples:
             raise ValueError("bootstrap_samples= needs conditional=True.")
@@ -13126,20 +14007,34 @@ class MFRM(Rasch):
         args = getattr(self, "_calibrate_args_by_model", {}).get(model)
         fit = getattr(self, "_rcl_fits", {}).get(model)
         if args is None:
-            raise ValueError(f"Calibrate model={model!r} first: calibrate(model={model!r}).")
+            raise ValueError(
+                f"Calibrate model={model!r} first: calibrate(model={model!r})."
+            )
         est = args.get("estimation")
         conditional = est == "cml"
-        kinds = ("cml-cell", "cml-stretch", "mixed") if conditional else ("cell", "stretch", "mixed")
-        if est not in ("cp-full-rcl", "cpat-rcl", "cml") or fit is None or fit["kind"] not in kinds:
+        kinds = (
+            ("cml-cell", "cml-stretch", "mixed")
+            if conditional
+            else ("cell", "stretch", "mixed")
+        )
+        if (
+            est not in ("cp-full-rcl", "cpat-rcl", "cml")
+            or fit is None
+            or fit["kind"] not in kinds
+        ):
             raise ValueError(
                 "global_fit(method='andersen') needs estimates from calibrate(estimation='cp-full-rcl') (the "
                 f"default), 'cpat-rcl' or 'cml'; model={model!r} was calibrated with estimation={est!r}, whose "
                 "estimates do not maximise a likelihood to compare."
             )
         if p_method not in (None, "monte-carlo", "chi2"):
-            raise ValueError(f"p_method must be 'monte-carlo' or 'chi2', got {p_method!r}.")
+            raise ValueError(
+                f"p_method must be 'monte-carlo' or 'chi2', got {p_method!r}."
+            )
         if mc_exceedances is not None and int(mc_exceedances) < 1:
-            raise ValueError(f"mc_exceedances must be a positive integer or None, got {mc_exceedances!r}.")
+            raise ValueError(
+                f"mc_exceedances must be a positive integer or None, got {mc_exceedances!r}."
+            )
         if covariate is not None:
             if split is None:
                 split = "exogenous"
@@ -13151,14 +14046,18 @@ class MFRM(Rasch):
         if split is None:
             split = "score"
         if split not in self._GLOBAL_FIT_SPLITS:
-            raise ValueError(f"split must be one of {self._GLOBAL_FIT_SPLITS}, got {split!r}.")
+            raise ValueError(
+                f"split must be one of {self._GLOBAL_FIT_SPLITS}, got {split!r}."
+            )
         if not 0 < split_prop <= 0.5:
             raise ValueError(f"split_prop must be in (0, 0.5], got {split_prop!r}.")
         groups = self._andersen_person_groups(split, covariate, seed, split_prop)
         names = list(groups)
         test = self._andersen_conditional if conditional else self._andersen_composite
         key = "lr" if conditional else "adjusted"
-        res, pooled, fitted, thr = test(self.responses, groups, names, model, observed=True)
+        res, pooled, fitted, thr = test(
+            self.responses, groups, names, model, observed=True
+        )
         if p_method is None:
             p_method = "chi2" if conditional else "monte-carlo"
         if p_method == "monte-carlo" and mc_exceedances is None:
@@ -13174,12 +14073,22 @@ class MFRM(Rasch):
             Xw = X3.transpose(1, 0, 2).reshape(N, R * I)
             T = res[key]
             exceed, used, skipped, stopped = 0, 0, 0, False
-            for _ in _progress.track(range(no_of_samples), "Andersen LR Monte Carlo p-value", unit="samples",
-                                     alternative="mc_exceedances= stops early once the p-value is clearly "
-                                     "large."):
-                Z = _esf.sample_given_totals(Xw, thr, rng).reshape(N, R, I).transpose(1, 0, 2)
+            for _ in _progress.track(
+                range(no_of_samples),
+                "Andersen LR Monte Carlo p-value",
+                unit="samples",
+                alternative="mc_exceedances= stops early once the p-value is clearly "
+                "large.",
+            ):
+                Z = (
+                    _esf.sample_given_totals(Xw, thr, rng)
+                    .reshape(N, R, I)
+                    .transpose(1, 0, 2)
+                )
                 sim = pd.DataFrame(
-                    Z.reshape(R * N, I), index=pooled.responses.index, columns=pooled.responses.columns
+                    Z.reshape(R * N, I),
+                    index=pooled.responses.index,
+                    columns=pooled.responses.columns,
                 )
                 try:
                     ts = test(sim, groups, names, model)
@@ -13210,9 +14119,19 @@ class MFRM(Rasch):
         self.global_fit_obsexp_facets = tables["facet"]
         self.global_fit_obsexp_cells = tables["cell"]
         self.global_fit_groups = fitted
-        statistic = res["adjusted"] if p_method == "monte-carlo" and not conditional else res["lr"]
-        summary = {"method": "andersen", "estimation": est, "model": model, "split": split,
-                   "statistic": statistic, "df": res["df"]}
+        statistic = (
+            res["adjusted"]
+            if p_method == "monte-carlo" and not conditional
+            else res["lr"]
+        )
+        summary = {
+            "method": "andersen",
+            "estimation": est,
+            "model": model,
+            "split": split,
+            "statistic": statistic,
+            "df": res["df"],
+        }
         if split == "score":
             summary["split_prop"] = split_prop
         if split == "exogenous":
@@ -13220,7 +14139,10 @@ class MFRM(Rasch):
         if conditional:
             summary.update(
                 {
-                    "log-likelihoods": {**dict(zip(names, res["ll"])), "pooled": float(sum(res["ll_pooled"]))},
+                    "log-likelihoods": {
+                        **dict(zip(names, res["ll"])),
+                        "pooled": float(sum(res["ll_pooled"])),
+                    },
                     "penalised": res["penalised"],
                 }
             )
@@ -13232,7 +14154,8 @@ class MFRM(Rasch):
                     "Satterthwaite scale": res["scale"],
                     "Satterthwaite df": res["df_satterthwaite"],
                     "composite log-likelihoods": {
-                        **dict(zip(names, res["cl"])), "pooled": float(sum(res["cl_pooled"]))
+                        **dict(zip(names, res["cl"])),
+                        "pooled": float(sum(res["cl_pooled"])),
                     },
                 }
             )
@@ -13255,7 +14178,9 @@ class MFRM(Rasch):
         details.append(f"p_method={p_method}")
         if not hasattr(self, "global_fit_results"):
             self.global_fit_results = {}
-        self.global_fit_results[("andersen", "; ".join(details))] = self.global_fit_summary.copy()
+        self.global_fit_results[("andersen", "; ".join(details))] = (
+            self.global_fit_summary.copy()
+        )
         if p_method == "chi2" and not conditional:
             warnings.warn(
                 "The chi-square p-value of Andersen's test is not dependable for MFRM with "
@@ -13295,7 +14220,9 @@ class MFRM(Rasch):
             draw = np.random.default_rng(seed).random(len(persons)) < 0.5
             return {"A": persons[draw], "B": persons[~draw]}
         if getattr(self, "exogenous", None) is None or covariate is None:
-            raise ValueError("split='exogenous' requires exogenous data and covariate=.")
+            raise ValueError(
+                "split='exogenous' requires exogenous data and covariate=."
+            )
         values = self.exogenous[covariate].reindex(persons)
         levels = sorted(values.dropna().unique(), key=str)
         if len(levels) < 2:
@@ -13307,15 +14234,21 @@ class MFRM(Rasch):
     def _andersen_refit(self, responses, model):
         """An MFRM of responses calibrated as the object's last calibrate(model=model) call."""
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # a facet element or item lost shows in _andersen_composite
+            warnings.simplefilter(
+                "ignore"
+            )  # a facet element or item lost shows in _andersen_composite
             m = MFRM(
                 responses,
                 self.max_score,
                 validate=False,
                 facet=self.facet if self.facet_label != "facet element" else None,
-                facet_plural=self.facets if self.facet_label != "facet element" else None,
+                facet_plural=(
+                    self.facets if self.facet_label != "facet element" else None
+                ),
             )
-            m._se_correction_opt = getattr(self, "_se_correction_opt", "kauermann-carroll")
+            m._se_correction_opt = getattr(
+                self, "_se_correction_opt", "kauermann-carroll"
+            )
             m.calibrate(model=model, **self._calibrate_args_by_model[model])
         return m
 
@@ -13351,18 +14284,29 @@ class MFRM(Rasch):
             free = np.ones(sm.p, bool)
             free[list(f.get("fixed", []))] = False
             d, tau, lam, wI, wT = sm.unpack(theta)
-            b = (lam[:, None, None] + wI[:, None, None] * d[None, :, None]
-                 + wT[:, None, None] * tau[None, None, :]).ravel()
+            b = (
+                lam[:, None, None]
+                + wI[:, None, None] * d[None, :, None]
+                + wT[:, None, None] * tau[None, None, :]
+            ).ravel()
             Jac = _rcl.stretch_grid_jacobian(sm, theta) @ sm.M[:, free]
         Jac = np.asarray(Jac.todense() if hasattr(Jac, "todense") else Jac, dtype=float)
         split = sorted(f["split"])
         if getattr(self, f"estimation_{model}", None) == "cpat-rcl":
-            D, t, u = _rcl.comparisons(*_rcl.smooth_counts(*_rcl.pattern_counts(X, K), 0.0, 0.0, 0.0,
-                                                           drop_widths=split), R, I, K)
+            D, t, u = _rcl.comparisons(
+                *_rcl.smooth_counts(
+                    *_rcl.pattern_counts(X, K), 0.0, 0.0, 0.0, drop_widths=split
+                ),
+                R,
+                I,
+                K,
+            )
             G = _rcl.person_grid_scores(b.reshape(R, I, K), X, K, split)
         else:
             empty = _rcl.empty_categories(_rcl.category_counts(X, K))
-            D, t, u = _rcl.full_comparisons(X, K, 0.0, 0.0, 0.0, drop_widths=split, empty=empty)
+            D, t, u = _rcl.full_comparisons(
+                X, K, 0.0, 0.0, 0.0, drop_widths=split, empty=empty
+            )
             G = _rcl.full_person_grid_scores(b.reshape(R, I, K), X, K, split, empty)
         s = 1 / (1 + np.exp(-(D @ b)))
         Hg = np.asarray((D.T @ D.multiply(((t + u) * s * (1 - s))[:, None])).todense())
@@ -13370,15 +14314,41 @@ class MFRM(Rasch):
         H = Jac.T @ Hg @ Jac
         J_raw = np.cov(Gs, rowvar=False) * Gs.shape[0]
         J = J_raw
-        if self._kc_on():  # the tests' variability: Kauermann-Carroll corrected scores, at the unpenalised bread
-            empty_k = None if getattr(self, f"estimation_{model}", None) == "cpat-rcl" else empty
-            Gk = _rcl.kc_grid_scores(Gs, b.reshape(R, I, K), X, K, Jac, np.linalg.pinv((H + H.T) / 2), split,
-                                     empty_k)
+        if (
+            self._kc_on()
+        ):  # the tests' variability: Kauermann-Carroll corrected scores, at the unpenalised bread
+            empty_k = (
+                None
+                if getattr(self, f"estimation_{model}", None) == "cpat-rcl"
+                else empty
+            )
+            Gk = _rcl.kc_grid_scores(
+                Gs,
+                b.reshape(R, I, K),
+                X,
+                K,
+                Jac,
+                np.linalg.pinv((H + H.T) / 2),
+                split,
+                empty_k,
+            )
             J = np.cov(Gk, rowvar=False) * Gk.shape[0]
-        sig = (tuple(self.facet_names), tuple(self.responses.columns), tuple(split), int(free.sum()))
+        sig = (
+            tuple(self.facet_names),
+            tuple(self.responses.columns),
+            tuple(split),
+            int(free.sum()),
+        )
         return dict(
-            b=b, theta=np.asarray(theta)[free], H=H, J=J, J_raw=J_raw,
-            Dtu=(D, t, u), sig=sig, Jac=Jac, free=free,
+            b=b,
+            theta=np.asarray(theta)[free],
+            H=H,
+            J=J,
+            J_raw=J_raw,
+            Dtu=(D, t, u),
+            sig=sig,
+            Jac=Jac,
+            free=free,
         )
 
     def _cml_pieces(self, model):
@@ -13390,7 +14360,11 @@ class MFRM(Rasch):
 
         R, I, K = self.no_of_facet_elements, self.no_of_items, int(self.max_score)
         f = self._rcl_fits[model]
-        if f.get("null") is not None or "null" in f or f["kind"] not in ("cml-cell", "cml-stretch"):
+        if (
+            f.get("null") is not None
+            or "null" in f
+            or f["kind"] not in ("cml-cell", "cml-stretch")
+        ):
             return None
         Xv, theta = f["X"], np.asarray(f["theta"], float)
         if f["kind"] == "cml-cell":
@@ -13402,15 +14376,21 @@ class MFRM(Rasch):
             H = -(Jac.T @ Hb @ Jac)
         else:
             sm = f["sm"]
-            Jac, b = np.asarray(sm.grid_jacobian(theta), float), np.asarray(sm.grid(theta), float).ravel()
-            H = np.asarray(f["info"], float) - np.asarray(f["Q"], float)  # info includes the penalty
+            Jac, b = (
+                np.asarray(sm.grid_jacobian(theta), float),
+                np.asarray(sm.grid(theta), float).ravel(),
+            )
+            H = np.asarray(f["info"], float) - np.asarray(
+                f["Q"], float
+            )  # info includes the penalty
         H = (H + H.T) / 2
         ll = float(_esf.cond_loglik(Xv, list(b.reshape(R * I, K)))[0])
         return dict(b=b, theta=theta, H=H, J=H, Jac=Jac, ll=ll)
 
     def _stretch_tested(self, small, large):
         """For a stretch model large and a model small nested in it: the free-coordinate indices of large's omega
-        block(s) that small sets to 1 (centrality keeps the threshold block, pseudo_halo the item block)."""
+        block(s) that small sets to 1 (centrality keeps the threshold block, pseudo_halo the item block).
+        """
         f = self._rcl_fits[large]
         sm = f["sm"]
         free = np.ones(sm.p, bool)
@@ -13418,7 +14398,9 @@ class MFRM(Rasch):
         nr = sm.R - 1
         blocks = {}
         if hasattr(sm, "lambda_cols"):
-            start = sm.lambda_cols.stop  # the omega blocks follow lambda, items before thresholds
+            start = (
+                sm.lambda_cols.stop
+            )  # the omega blocks follow lambda, items before thresholds
             if sm.useI:
                 blocks["I"] = range(start, start + nr)
                 start += nr
@@ -13428,9 +14410,19 @@ class MFRM(Rasch):
             for k, nm in (("I", "omegaI"), ("T", "omegaT")):
                 if nm in sm.slices:
                     blocks[k] = range(sm.slices[nm].start, sm.slices[nm].stop)
-        keep = {"centrality": ("T",), "pseudo_halo": ("I",), "bistretch": ("I", "T")}.get(small, ())
+        keep = {
+            "centrality": ("T",),
+            "pseudo_halo": ("I",),
+            "bistretch": ("I", "T"),
+        }.get(small, ())
         pos = np.cumsum(free) - 1
-        return sorted(int(pos[c]) for k, r in blocks.items() if k not in keep for c in r if free[c])
+        return sorted(
+            int(pos[c])
+            for k, r in blocks.items()
+            if k not in keep
+            for c in r
+            if free[c]
+        )
 
     def _null_fit(self, model):
         """The bootstrap null: model fitted to the object's responses with estimation='cp-full-rcl' and its
@@ -13438,13 +14430,17 @@ class MFRM(Rasch):
         if getattr(self, f"estimation_{model}", None) == "cp-full-rcl":
             return self
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # the object's fit has already reported on the data
+            warnings.simplefilter(
+                "ignore"
+            )  # the object's fit has already reported on the data
             m = MFRM(
                 self.responses,
                 self.max_score,
                 validate=False,
                 facet=self.facet if self.facet_label != "facet element" else None,
-                facet_plural=self.facets if self.facet_label != "facet element" else None,
+                facet_plural=(
+                    self.facets if self.facet_label != "facet element" else None
+                ),
             )
             m.calibrate(model=model, estimation="cp-full-rcl")
         return m
@@ -13473,7 +14469,9 @@ class MFRM(Rasch):
             return float(d @ d)
 
         smalls = {p[0] for p in pairs}
-        null = {S: np.concatenate(self._null_fit(S)._virtual_items(S)[1]) for S in smalls}
+        null = {
+            S: np.concatenate(self._null_fit(S)._virtual_items(S)[1]) for S in smalls
+        }
 
         observed = {(S, L): stat(grid[L], grid[S]) for S, L in pairs}
         sims = {p: [] for p in pairs}
@@ -13481,21 +14479,35 @@ class MFRM(Rasch):
         nulls = [S for S in models if any(p[0] == S for p in pairs)]
         jobs = [(S, k) for S in nulls for k in range(no_of_samples)]
         idx = self.responses.index
-        for S, _ in _progress.track(jobs, "Model selection bootstrap", unit="resamples",
-                                    alternative="no_of_samples= sets the number of resamples."):
+        for S, _ in _progress.track(
+            jobs,
+            "Model selection bootstrap",
+            unit="resamples",
+            alternative="no_of_samples= sets the number of resamples.",
+        ):
             Z = _esf.sample_given_totals(Xv, list(null[S].reshape(R * I, K)), rng)
             sim = pd.concat(
-                {r: pd.DataFrame(Z[:, j * I:(j + 1) * I], index=persons, columns=self.item_names)
-                 for j, r in enumerate(self.facet_names)},
+                {
+                    r: pd.DataFrame(
+                        Z[:, j * I : (j + 1) * I],
+                        index=persons,
+                        columns=self.item_names,
+                    )
+                    for j, r in enumerate(self.facet_names)
+                },
                 names=idx.names,
             ).reindex(idx)
 
             def refit(mod):
                 m = self._andersen_refit(sim, mod)
-                if list(m.facet_names) != list(self.facet_names) or list(m.item_names) != list(self.item_names):
+                if list(m.facet_names) != list(self.facet_names) or list(
+                    m.item_names
+                ) != list(self.item_names):
                     return None
                 b = np.concatenate(m._virtual_items(mod)[1])
-                return b if b.shape == grid[mod].shape and np.all(np.isfinite(b)) else None
+                return (
+                    b if b.shape == grid[mod].shape and np.all(np.isfinite(b)) else None
+                )
 
             try:
                 ref = refit(S)
@@ -13513,11 +14525,23 @@ class MFRM(Rasch):
         out = {}
         for p in pairs:
             T, v = observed[p], np.asarray(sims[p])
-            out[p] = (T, float((1 + (v >= T - 1e-9 * max(1.0, abs(T))).sum()) / (1 + len(v))), int(len(v)))
+            out[p] = (
+                T,
+                float((1 + (v >= T - 1e-9 * max(1.0, abs(T))).sum()) / (1 + len(v))),
+                int(len(v)),
+            )
         return out
 
     _NESTED_IN = {
-        "global": {"items", "thresholds", "bivector", "matrix", "centrality", "pseudo_halo", "bistretch"},
+        "global": {
+            "items",
+            "thresholds",
+            "bivector",
+            "matrix",
+            "centrality",
+            "pseudo_halo",
+            "bistretch",
+        },
         "items": {"bivector", "matrix"},
         "thresholds": {"bivector", "matrix"},
         "bivector": {"matrix"},
@@ -13551,19 +14575,30 @@ class MFRM(Rasch):
             B = np.eye(JL.shape[1])[:, phi + psi]
             q0 = len(phi)
         else:
-            Cb = orth(_selection.lstsq(JL, pS["Jac"]))  # small's directions in large's coordinates
+            Cb = orth(
+                _selection.lstsq(JL, pS["Jac"])
+            )  # small's directions in large's coordinates
             B = np.hstack([Cb, null_space(Cb.T)])
             q0 = Cb.shape[1]
         D, t, u = pL["Dtu"]
         return _selection.composite_lr_core(
             2.0 * (_selection._ll(D, t, u, pL["b"]) - _selection._ll(D, t, u, pS["b"])),
-            B.T @ pL["H"] @ B, B.T @ pL["J"] @ B, q0,
+            B.T @ pL["H"] @ B,
+            B.T @ pL["J"] @ B,
+            q0,
         )
 
     # model_selection's build-up ladder: each side (items, thresholds) at nothing ("0"), a stretch ("S") or a full set
     # ("F"); the two mixed levels (a full set beside a stretch) are not offered there
-    _PANEL_LEVELS = {"global": ("0", "0"), "pseudo_halo": ("S", "0"), "items": ("F", "0"), "centrality": ("0", "S"),
-                     "thresholds": ("0", "F"), "bistretch": ("S", "S"), "bivector": ("F", "F")}
+    _PANEL_LEVELS = {
+        "global": ("0", "0"),
+        "pseudo_halo": ("S", "0"),
+        "items": ("F", "0"),
+        "centrality": ("0", "S"),
+        "thresholds": ("0", "F"),
+        "bistretch": ("S", "S"),
+        "bivector": ("F", "F"),
+    }
 
     @classmethod
     def _panel_ladder(cls, kept):
@@ -13576,7 +14611,10 @@ class MFRM(Rasch):
         by_level = {v: k for k, v in cls._PANEL_LEVELS.items()}
 
         def level(side, other):
-            ms = {lv: by_level.get((lv, other) if side == 0 else (other, lv)) for lv in "0SF"}
+            ms = {
+                lv: by_level.get((lv, other) if side == 0 else (other, lv))
+                for lv in "0SF"
+            }
             if not (kept(ms["0"], ms["S"]) or kept(ms["0"], ms["F"])):
                 return "0"
             return "F" if kept(ms["S"], ms["F"]) else "S"
@@ -13603,26 +14641,37 @@ class MFRM(Rasch):
 
     def _stretch_factor_cov(self, model, G):
         """A stretch fit's item and threshold stretch factors per facet element, each with its covariance from G (the
-        sandwich covariance in the fit's free coordinates); for other forms every factor is 1, with no variance."""
+        sandwich covariance in the fit's free coordinates); for other forms every factor is 1, with no variance.
+        """
         R = self.no_of_facet_elements
         f = self._rcl_fits[model]
         if f["kind"] not in ("stretch", "cml-stretch"):
             one = np.ones(R)
-            return {"items": (one, np.zeros((R, R))), "thresholds": (one, np.zeros((R, R)))}
+            return {
+                "items": (one, np.zeros((R, R))),
+                "thresholds": (one, np.zeros((R, R))),
+            }
         sm, theta = f["sm"], np.asarray(f["theta"], float)
         free = np.ones(sm.p, bool)
         free[list(f.get("fixed", []))] = False
         u0 = sm.unpack(theta)
         idx = np.flatnonzero(free)
         J = {"items": np.zeros((R, len(idx))), "thresholds": np.zeros((R, len(idx)))}
-        for j, k in enumerate(idx):  # unpack is linear in theta, so one step gives the exact Jacobian
+        for j, k in enumerate(
+            idx
+        ):  # unpack is linear in theta, so one step gives the exact Jacobian
             t = theta.copy()
             t[k] += 1e-6
             u = sm.unpack(t)
             J["items"][:, j] = (np.asarray(u[3]) - np.asarray(u0[3])) / 1e-6
             J["thresholds"][:, j] = (np.asarray(u[4]) - np.asarray(u0[4])) / 1e-6
-        return {"items": (np.asarray(u0[3], float), J["items"] @ G @ J["items"].T),
-                "thresholds": (np.asarray(u0[4], float), J["thresholds"] @ G @ J["thresholds"].T)}
+        return {
+            "items": (np.asarray(u0[3], float), J["items"] @ G @ J["items"].T),
+            "thresholds": (
+                np.asarray(u0[4], float),
+                J["thresholds"] @ G @ J["thresholds"].T,
+            ),
+        }
 
     def _panel_close_fit(self, small, large, pieces, unit, delta, stretch_delta):
         """
@@ -13657,16 +14706,29 @@ class MFRM(Rasch):
             lr = 2.0 * (pL["ll"] - pS["ll"])
         else:
             D, t, u = pL["Dtu"]
-            lr = 2.0 * (_selection._ll(D, t, u, pL["b"]) - _selection._ll(D, t, u, pS["b"]))
+            lr = 2.0 * (
+                _selection._ll(D, t, u, pL["b"]) - _selection._ll(D, t, u, pS["b"])
+            )
         core = _selection.composite_lr_core(max(lr, 0.0), HB, JB, q0)
         gap = pL["b"] - pS["b"]
-        lam, b_obs = _selection.close_fit_parts(HB, JB, q0, _selection.lstsq(JL @ B, gap))
+        lam, b_obs = _selection.close_fit_parts(
+            HB, JB, q0, _selection.lstsq(JL @ B, gap)
+        )
         Hi = _selection._pinv_sym(pL["H"])
         G = Hi @ pL["J"] @ Hi
         sl, ss = self._PANEL_LEVELS.get(large), self._PANEL_LEVELS.get(small)
-        axes = [] if sl is None or ss is None else [
-            ax for ax, a, b in (("items", ss[0], sl[0]), ("thresholds", ss[1], sl[1])) if (a, b) == ("0", "S")]
-        stretch_step = bool(axes) and all(a == b for a, b in zip(ss, sl) if (a, b) != ("0", "S"))
+        axes = (
+            []
+            if sl is None or ss is None
+            else [
+                ax
+                for ax, a, b in (("items", ss[0], sl[0]), ("thresholds", ss[1], sl[1]))
+                if (a, b) == ("0", "S")
+            ]
+        )
+        stretch_step = bool(axes) and all(
+            a == b for a, b in zip(ss, sl) if (a, b) != ("0", "S")
+        )
         if stretch_step:
             fl = self._stretch_factor_cov(large, G)
             if self._rcl_fits[small]["kind"] in ("stretch", "cml-stretch"):
@@ -13677,18 +14739,28 @@ class MFRM(Rasch):
             ch = np.array([fl[ax][0] - fs[ax][0] for ax in axes])
             size, tol, scale = float(np.sqrt(np.mean(ch**2))), stretch_delta, 1.0
         else:
-            C = np.eye(R * I * K) - np.kron(np.ones((R, R)) / R, np.eye(I * K))  # each cell centred over elements
+            C = np.eye(R * I * K) - np.kron(
+                np.ones((R, R)) / R, np.eye(I * K)
+            )  # each cell centred over elements
             e = C @ gap
             v = np.diag(C @ (JL @ G @ JL.T) @ C.T)
             w = np.where(v > 0, 1.0 / np.where(v > 0, v, 1.0), 0.0)
-            size = float(np.sqrt((w * e**2).sum() / w.sum())) if w.sum() > 0 else float(np.sqrt(np.mean(e**2)))
+            size = (
+                float(np.sqrt((w * e**2).sum() / w.sum()))
+                if w.sum() > 0
+                else float(np.sqrt(np.mean(e**2)))
+            )
             tol, scale = delta, unit
         if tol <= 0:
             p = core["p"]
         elif size <= 0 or not len(lam):
             p = 1.0
         else:
-            p = float(_selection.nc_weighted_chi2_sf(core["statistic"], lam, (tol * scale * b_obs / size) ** 2))
+            p = float(
+                _selection.nc_weighted_chi2_sf(
+                    core["statistic"], lam, (tol * scale * b_obs / size) ** 2
+                )
+            )
         return {"departure": size / scale, "p": p, "stretch": stretch_step}
 
     def _andersen_composite(self, responses, groups, names, model, observed=False):
@@ -13727,7 +14799,9 @@ class MFRM(Rasch):
         cl0 = [_selection._ll(*p["Dtu"], p0["b"]) for p in parts]
         res = _selection.composite_andersen_core(
             max(2.0 * (sum(cl) - sum(cl0)), 0.0),
-            [p["H"] for p in parts], [p["J"] for p in parts], [p["theta"] for p in parts],
+            [p["H"] for p in parts],
+            [p["J"] for p in parts],
+            [p["theta"] for p in parts],
         )
         res.update(cl=cl, cl_pooled=cl0)
         R, I, K = pooled.no_of_facet_elements, pooled.no_of_items, int(pooled.max_score)
@@ -13742,9 +14816,16 @@ class MFRM(Rasch):
         if fit["kind"] == "cml-cell":
             H = fit["hessian"]
             if H is None:
-                R, I, K = self.no_of_facet_elements, self.no_of_items, int(self.max_score)
-                H = _esf.cond_loglik(fit["X"], list(np.asarray(fit["b"], float).reshape(R * I, K)),
-                                     hessian=True)[2]
+                R, I, K = (
+                    self.no_of_facet_elements,
+                    self.no_of_items,
+                    int(self.max_score),
+                )
+                H = _esf.cond_loglik(
+                    fit["X"],
+                    list(np.asarray(fit["b"], float).reshape(R * I, K)),
+                    hessian=True,
+                )[2]
                 fit["hessian"] = H
             M = -(fit["A"].T @ H @ fit["A"])
         else:
@@ -13784,15 +14865,29 @@ class MFRM(Rasch):
             ll0.append(float(_esf.cond_loglik(Xg, thr0)[0]))
             fitted[n] = m
         lr = max(2.0 * (sum(ll) - sum(ll0)), 0.0)
-        df = sum(m._cml_info_rank(model) for m in fitted.values()) - pooled._cml_info_rank(model)
+        df = sum(
+            m._cml_info_rank(model) for m in fitted.values()
+        ) - pooled._cml_info_rank(model)
         fits = {**fitted, "pooled": pooled}
-        penalised = any(np.any(np.asarray(m._rcl_fits[model]["Q"]) != 0) for m in fits.values())
+        penalised = any(
+            np.any(np.asarray(m._rcl_fits[model]["Q"]) != 0) for m in fits.values()
+        )
         not_converged = [
-            k for k, m in fits.items()
-            if not (getattr(m, f"convergence_{model}", None) or m.convergence).get("converged", True)
+            k
+            for k, m in fits.items()
+            if not (getattr(m, f"convergence_{model}", None) or m.convergence).get(
+                "converged", True
+            )
         ]
-        res = dict(lr=lr, df=df, p=float(chi2.sf(lr, df)) if df > 0 else np.nan, ll=ll, ll_pooled=ll0,
-                   penalised=bool(penalised), not_converged=not_converged)
+        res = dict(
+            lr=lr,
+            df=df,
+            p=float(chi2.sf(lr, df)) if df > 0 else np.nan,
+            ll=ll,
+            ll_pooled=ll0,
+            penalised=bool(penalised),
+            not_converged=not_converged,
+        )
         return res, pooled, fitted, thr0
 
     def _cml_cell_influence(self, model):
@@ -13835,7 +14930,9 @@ class MFRM(Rasch):
             st = _rcl.cell_state(cm, theta, info)
             b = np.asarray(cm.grid(theta), dtype=float).ravel()
             if st.get("full_empty") is None:
-                Gs = _rcl.person_grid_scores(b.reshape(R, I, K), X3, K, st["drop_widths"])
+                Gs = _rcl.person_grid_scores(
+                    b.reshape(R, I, K), X3, K, st["drop_widths"]
+                )
             else:
                 Gs = _rcl.full_person_grid_scores(
                     b.reshape(R, I, K), X3, K, st["drop_widths"], st["full_empty"]
@@ -13846,8 +14943,16 @@ class MFRM(Rasch):
             U = Gs.reshape(X3.shape[1], -1) @ J
             Hinv = np.linalg.pinv(st["negH"][np.ix_(free, free)], hermitian=True)
             if self._kc_on():
-                U = _rcl.kc_grid_scores(U, b.reshape(R, I, K), X3, K, J, Hinv, st["drop_widths"],
-                                        st.get("full_empty"))
+                U = _rcl.kc_grid_scores(
+                    U,
+                    b.reshape(R, I, K),
+                    X3,
+                    K,
+                    J,
+                    Hinv,
+                    st["drop_widths"],
+                    st.get("full_empty"),
+                )
             Phi = U @ Hinv @ J.T
         finally:
             _rcl.release_state(info)
@@ -13885,7 +14990,11 @@ class MFRM(Rasch):
         X3 = self.responses.to_numpy(dtype=np.float64).reshape(R, -1, I)
         N = X3.shape[1]
         X = X3.transpose(1, 0, 2).reshape(N, R * I)  # virtual item r * I + i
-        Phi, Jf, b = self._cml_cell_influence(model) if fit["kind"] == "cml-cell" else self._cell_influence(model)
+        Phi, Jf, b = (
+            self._cml_cell_influence(model)
+            if fit["kind"] == "cml-cell"
+            else self._cell_influence(model)
+        )
         thr = list(b.reshape(R * I, K))
         persons = self.responses.index.get_level_values(1)[:N]
         labels = np.full(N, -1)
@@ -13902,11 +15011,15 @@ class MFRM(Rasch):
         }
         everything = [c for k in ("cell", "item", "facet") for c in sets[k]]
         with np.errstate(all="ignore"):
-            var = self._corrected_group_variances(X, thr, labels, G, Jf, Phi, sets=everything)
+            var = self._corrected_group_variances(
+                X, thr, labels, G, Jf, Phi, sets=everything
+            )
         facets, items = list(self.facet_names), list(self.responses.columns)
         lab = self.facet_label.capitalize()
         index = {
-            "cell": pd.MultiIndex.from_product([facets, items, names], names=[lab, "Item", "Group"]),
+            "cell": pd.MultiIndex.from_product(
+                [facets, items, names], names=[lab, "Item", "Group"]
+            ),
             "item": pd.MultiIndex.from_product([items, names], names=["Item", "Group"]),
             "facet": pd.MultiIndex.from_product([facets, names], names=[lab, "Group"]),
         }
@@ -14284,7 +15397,9 @@ class MFRM(Rasch):
 
         ref_idx = cov_values.index[cov_values == reference]
         ref_model = MFRM(_group_responses(ref_idx), max_score=self.max_score)
-        ref_model._se_correction_opt = getattr(self, "_se_correction_opt", "kauermann-carroll")
+        ref_model._se_correction_opt = getattr(
+            self, "_se_correction_opt", "kauermann-carroll"
+        )
         ref_model.calibrate(model=model, **cal_kw)
         ref_model.std_errors(model=model, **se_kw)
         if needs_ll:
@@ -14304,7 +15419,9 @@ class MFRM(Rasch):
         for focal in focal_levels:
             focal_idx = cov_values.index[cov_values == focal]
             focal_model = MFRM(_group_responses(focal_idx), max_score=self.max_score)
-            focal_model._se_correction_opt = getattr(self, "_se_correction_opt", "kauermann-carroll")
+            focal_model._se_correction_opt = getattr(
+                self, "_se_correction_opt", "kauermann-carroll"
+            )
             focal_model.calibrate(model=model, **cal_kw)
             focal_model.std_errors(model=model, **se_kw)
             if needs_ll:
@@ -14464,7 +15581,9 @@ class MFRM(Rasch):
             if omnibus:
                 combined_idx = ref_idx.append(focal_idx)
                 m_full = MFRM(_group_responses(combined_idx), max_score=self.max_score)
-                m_full._se_correction_opt = getattr(self, "_se_correction_opt", "kauermann-carroll")
+                m_full._se_correction_opt = getattr(
+                    self, "_se_correction_opt", "kauermann-carroll"
+                )
                 m_full.calibrate(model=model, **cal_kw)
                 m_full.person_estimates(model=model, **pe_kw)
                 pooled_items, pooled_thresholds, pooled_facet_effects = (
@@ -14949,14 +16068,21 @@ class MFRM(Rasch):
         if model not in self._MODELS + ("mixed",):
             raise ValueError(f"model must be one of {self._MODELS + ('mixed',)}")
         if model == "mixed":
-            if not (getattr(self, "_mixed_fit", False) and getattr(self, "estimation_mixed", None) != "pair-cpat"):
+            if not (
+                getattr(self, "_mixed_fit", False)
+                and getattr(self, "estimation_mixed", None) != "pair-cpat"
+            ):
                 raise ValueError(
                     "drf_test(model='mixed') needs a joint fit: calibrate(model='mixed', ...) with estimation="
                     "'cp-full-rcl', 'cpat-rcl' or 'cml'."
                 )
         else:
-            est = self._refit_kw(model).get("estimation") or "cp-full-rcl"  # not calibrated yet: the default
-            if est not in ("cml", "cp-full-rcl", "cpat-rcl") or getattr(self, "_legacy_ridge", False):
+            est = (
+                self._refit_kw(model).get("estimation") or "cp-full-rcl"
+            )  # not calibrated yet: the default
+            if est not in ("cml", "cp-full-rcl", "cpat-rcl") or getattr(
+                self, "_legacy_ridge", False
+            ):
                 raise ValueError(
                     f"drf_test() needs a fit with estimation='cp-full-rcl' (the default), 'cpat-rcl' or 'cml' (this "
                     f"'{model}' fit: {est!r}). Recalibrate with one of them."
@@ -14966,7 +16092,9 @@ class MFRM(Rasch):
         if correction not in ("bh", "bonferroni", None):
             raise ValueError("correction must be 'bh', 'bonferroni', or None")
         if p_method not in ("monte-carlo", "f"):
-            raise ValueError(f"p_method must be 'monte-carlo' or 'f', got {p_method!r}.")
+            raise ValueError(
+                f"p_method must be 'monte-carlo' or 'f', got {p_method!r}."
+            )
         if p_method == "monte-carlo" and int(no_of_samples) < 1:
             raise ValueError(
                 "no_of_samples must be at least 1 with p_method='monte-carlo'; for the F p-values (pool held "
@@ -15026,7 +16154,8 @@ class MFRM(Rasch):
             reference,
             focal_levels,
             "drf_test",
-            need_items=model in ("items", "bivector", "matrix", "pseudo_halo", "bistretch", "mixed"),
+            need_items=model
+            in ("items", "bivector", "matrix", "pseudo_halo", "bistretch", "mixed"),
             need_facets=2,
             min_persons=min_persons_per_group,
         )
@@ -15057,9 +16186,19 @@ class MFRM(Rasch):
         if model == "mixed":
             cal_kw = dict(self._refit_kw("mixed"))
         else:
-            keep = ("estimation", "global_ridge", "item_ridge", "threshold_ridge", "interaction_ridge",
-                    "stretch_ridge")
-            cal_kw = {k: v for k, v in self._refit_kw(model).items() if k in keep and v is not None}
+            keep = (
+                "estimation",
+                "global_ridge",
+                "item_ridge",
+                "threshold_ridge",
+                "interaction_ridge",
+                "stretch_ridge",
+            )
+            cal_kw = {
+                k: v
+                for k, v in self._refit_kw(model).items()
+                if k in keep and v is not None
+            }
             cal_kw["estimation"] = est
             cal_kw["rater_models"] = {fe: model for fe in self.facet_names}
         if threshold_constant is not None:
@@ -15068,11 +16207,15 @@ class MFRM(Rasch):
         ref_idx = cov_values.index[cov_values == reference]
         ref_responses = _group_responses(ref_idx)
         ref_model = MFRM(ref_responses, max_score=self.max_score)
-        ref_model._se_correction_opt = getattr(self, "_se_correction_opt", "kauermann-carroll")
+        ref_model._se_correction_opt = getattr(
+            self, "_se_correction_opt", "kauermann-carroll"
+        )
         ref_model.calibrate(model="mixed", **cal_kw)
         ref_counts = _rated_person_counts(ref_responses)
 
-        tables = {k: [] for k in ("severity", "items", "thresholds", "interaction", "overall")}
+        tables = {
+            k: [] for k in ("severity", "items", "thresholds", "interaction", "overall")
+        }
         status_all, focal_models, anchor_selection_dict, plot_dict = {}, {}, {}, {}
         excluded_dict, omnibus_rows, anchor_counts = {}, {}, []
 
@@ -15080,7 +16223,9 @@ class MFRM(Rasch):
             focal_idx = cov_values.index[cov_values == focal]
             focal_responses = _group_responses(focal_idx)
             focal_model = MFRM(focal_responses, max_score=self.max_score)
-            focal_model._se_correction_opt = getattr(self, "_se_correction_opt", "kauermann-carroll")
+            focal_model._se_correction_opt = getattr(
+                self, "_se_correction_opt", "kauermann-carroll"
+            )
             focal_model.calibrate(model="mixed", **cal_kw)
             focal_counts = _rated_person_counts(focal_responses)
 
@@ -15103,7 +16248,9 @@ class MFRM(Rasch):
                     f"focal group. Lower min_persons_per_group or check "
                     f"{self.facet_label} panel overlap between groups."
                 )
-            shared_items = ref_model.responses.columns.intersection(focal_model.responses.columns)
+            shared_items = ref_model.responses.columns.intersection(
+                focal_model.responses.columns
+            )
             if len(shared_items) == 0 and model != "global":
                 # possible with more than two groups: the data can be connected through another group
                 raise ValueError(
@@ -15112,8 +16259,16 @@ class MFRM(Rasch):
                 )
 
             tabs, status = self._drf_mixed_tests(
-                focal, ref_model, focal_model, eligible, wald_alpha, min_anchors, min_category_count,
-                no_of_samples=no_of_samples if p_method == "monte-carlo" else 0, seed=seed, reference=reference,
+                focal,
+                ref_model,
+                focal_model,
+                eligible,
+                wald_alpha,
+                min_anchors,
+                min_category_count,
+                no_of_samples=no_of_samples if p_method == "monte-carlo" else 0,
+                seed=seed,
+                reference=reference,
             )
             for k in tables:
                 tables[k].append(tabs[k])
@@ -15121,7 +16276,11 @@ class MFRM(Rasch):
             anchor_selection_dict[focal] = tabs["anchor"]
             anchor_counts.append((int(tabs["anchor"]["Selected"].sum()), len(eligible)))
             plot_dict[focal] = (
-                self.plot_anchor_selection(tabs["anchor"].dropna(), **(plot_kwargs or {})) if plot else None
+                self.plot_anchor_selection(
+                    tabs["anchor"].dropna(), **(plot_kwargs or {})
+                )
+                if plot
+                else None
             )
 
             if omnibus:
@@ -15129,17 +16288,35 @@ class MFRM(Rasch):
                 omnibus_rows[focal] = {**om, "Flagged": bool(om["p"] <= alpha)}
             focal_models[focal] = focal_model
 
-        front = ["Group", "Representation", "Reference", "Focal", "Difference", "SE", "T", "df", "Denominator df", "p",
-                 "p (corrected)", "Flagged", "Pool", "Cells left out", "Note"]
+        front = [
+            "Group",
+            "Representation",
+            "Reference",
+            "Focal",
+            "Difference",
+            "SE",
+            "T",
+            "df",
+            "Denominator df",
+            "p",
+            "p (corrected)",
+            "Flagged",
+            "Pool",
+            "Cells left out",
+            "Note",
+        ]
         out = {}
         for k, rows in tables.items():
             t = pd.concat(rows) if rows else None
             if t is None or not t["p"].notna().any():
                 out[k] = None
                 continue
-            p = t["p"].astype(float).dropna()  # facet elements not tested are left out of the correction
+            p = (
+                t["p"].astype(float).dropna()
+            )  # facet elements not tested are left out of the correction
             pc = (
-                (p * len(p)).clip(upper=1.0) if correction == "bonferroni"
+                (p * len(p)).clip(upper=1.0)
+                if correction == "bonferroni"
                 else self._bh_correction(p) if correction == "bh" else p
             )
             t["p (corrected)"] = pc.reindex(t.index).to_numpy()
@@ -15155,8 +16332,14 @@ class MFRM(Rasch):
         self.drf_overall_table = out["overall"]
         self._drf_mixed_warning(status_all, min_category_count)
         for focal in excluded_groups:
-            omnibus_rows[focal] = {"T": np.nan, "df": np.nan, "F": np.nan, "Denominator df": np.nan, "p": np.nan,
-                                   "Flagged": False}
+            omnibus_rows[focal] = {
+                "T": np.nan,
+                "df": np.nan,
+                "F": np.nan,
+                "Denominator df": np.nan,
+                "p": np.nan,
+                "Flagged": False,
+            }
         self.drf_omnibus_table = pd.DataFrame(omnibus_rows).T if omnibus else None
         self.drf_excluded_groups = excluded_groups
         self.drf_excluded_raters = excluded_dict
@@ -15185,10 +16368,13 @@ class MFRM(Rasch):
         self.drf_plots = plot_dict
         self.drf_group_sizes = group_sizes
 
-    def _candidate_models(self, candidate_models, models, name, excluded_models=None, allowed=None):
+    def _candidate_models(
+        self, candidate_models, models, name, excluded_models=None, allowed=None
+    ):
         """candidate_models= (or the deprecated models=, FutureWarning) with model aliases resolved; None for all.
         excluded_models= instead gives the full set (_MODELS) less those named; both may be given only if they come
-        to the same set. allowed: the names excluded_models may contain (default _MODELS)."""
+        to the same set. allowed: the names excluded_models may contain (default _MODELS).
+        """
         if excluded_models is not None:
             if isinstance(excluded_models, str):
                 excluded_models = [excluded_models]
@@ -15196,11 +16382,15 @@ class MFRM(Rasch):
             ok = tuple(allowed) if allowed is not None else self._MODELS
             unknown = sorted(set(excl) - set(ok))
             if unknown:
-                raise ValueError(f"{name}(): excluded_models contains unrecognised model name(s) {unknown}; "
-                                 f"must be a subset of {ok}.")
+                raise ValueError(
+                    f"{name}(): excluded_models contains unrecognised model name(s) {unknown}; "
+                    f"must be a subset of {ok}."
+                )
             kept = [m for m in self._MODELS if m not in set(excl)]
             if not kept:
-                raise ValueError(f"{name}(): excluded_models leaves no models to compare.")
+                raise ValueError(
+                    f"{name}(): excluded_models leaves no models to compare."
+                )
             given = candidate_models if candidate_models is not None else models
             if given is not None:
                 if isinstance(given, str):
@@ -15215,7 +16405,9 @@ class MFRM(Rasch):
                 candidate_models = kept
         if models is not None:
             if candidate_models is not None:
-                raise ValueError(f"{name}(): pass candidate_models= only (models= is its deprecated name).")
+                raise ValueError(
+                    f"{name}(): pass candidate_models= only (models= is its deprecated name)."
+                )
             warnings.warn(
                 f"{name}(models=) is deprecated and will be removed; use candidate_models= instead.",
                 FutureWarning,
@@ -15559,32 +16751,61 @@ class MFRM(Rasch):
             and 'p-value (close fit)', which then decides Preferred.
             Preferred is per-pair, not an overall selected model.
         """
-        aic_relative_likelihood = self._resolve_aic_sig_test(aic_relative_likelihood, aic_sig_test)
-        models = self._candidate_models(candidate_models, models, "model_selection", excluded_models,
-                                        allowed=self._MODELS + ("mixed",))
+        aic_relative_likelihood = self._resolve_aic_sig_test(
+            aic_relative_likelihood, aic_sig_test
+        )
+        models = self._candidate_models(
+            candidate_models,
+            models,
+            "model_selection",
+            excluded_models,
+            allowed=self._MODELS + ("mixed",),
+        )
         if test not in (None, "LR", "AIC", "BIC"):
             raise ValueError("test must be 'LR', 'AIC', 'BIC' or None")
         self._warn_selection_deprecated(
-            [n for n, v in (("likelihood", likelihood), ("warm_corr", warm_corr),
-                            ("tolerance", tolerance), ("max_iters", max_iters),
-                            ("ext_score_adjustment", ext_score_adjustment)) if v is not None]
+            [
+                n
+                for n, v in (
+                    ("likelihood", likelihood),
+                    ("warm_corr", warm_corr),
+                    ("tolerance", tolerance),
+                    ("max_iters", max_iters),
+                    ("ext_score_adjustment", ext_score_adjustment),
+                )
+                if v is not None
+            ]
         )
         if isinstance(sampling, str) and sampling == "auto":
             sampling = None  # v1.4.0's default: subsampled only under the joint likelihood, which is no longer used
         if sampling is not None:
             if isinstance(sampling, str):
                 if sampling != "dynamic":
-                    raise ValueError("sampling must be None, 'dynamic' or a whole number of persons.")
-            elif isinstance(sampling, bool) or int(sampling) != sampling or sampling < 2:
-                raise ValueError("sampling must be None, 'dynamic' or a whole number of persons (at least 2).")
+                    raise ValueError(
+                        "sampling must be None, 'dynamic' or a whole number of persons."
+                    )
+            elif (
+                isinstance(sampling, bool) or int(sampling) != sampling or sampling < 2
+            ):
+                raise ValueError(
+                    "sampling must be None, 'dynamic' or a whole number of persons (at least 2)."
+                )
             else:
                 sampling = int(sampling)
-            if (delta is not None and delta > 0) or (stretch_delta is not None and stretch_delta > 0):
-                raise ValueError("model_selection(): delta and stretch_delta (the close-fit test) cannot be combined "
-                                 "with sampling; use one or the other.")
+            if (delta is not None and delta > 0) or (
+                stretch_delta is not None and stretch_delta > 0
+            ):
+                raise ValueError(
+                    "model_selection(): delta and stretch_delta (the close-fit test) cannot be combined "
+                    "with sampling; use one or the other."
+                )
             delta = 0.0 if delta is None else delta
             stretch_delta = 0.0 if stretch_delta is None else stretch_delta
-        if isinstance(n_subsamples, bool) or int(n_subsamples) != n_subsamples or n_subsamples < 1:
+        if (
+            isinstance(n_subsamples, bool)
+            or int(n_subsamples) != n_subsamples
+            or n_subsamples < 1
+        ):
             raise ValueError("n_subsamples must be a whole number of at least 1.")
         self.model_comparison_mfrm_sampling = None
 
@@ -15599,7 +16820,8 @@ class MFRM(Rasch):
                     f"must be a subset of {self._MODELS + ('mixed',)}."
                 )
             if "mixed" in active_models and not (
-                getattr(self, "_mixed_fit", False) and getattr(self, "estimation_mixed", None) != "pair-cpat"
+                getattr(self, "_mixed_fit", False)
+                and getattr(self, "estimation_mixed", None) != "pair-cpat"
             ):
                 raise ValueError(
                     "model_selection(): 'mixed' is a candidate only once it has been fitted, with "
@@ -15647,14 +16869,24 @@ class MFRM(Rasch):
         explicit = estimation is not None
         est = estimation if explicit else getattr(self, "estimation", "cp-full-rcl")
         if est not in ("cp-full-rcl", "cpat-rcl", "pair-cpat", "cml"):
-            raise ValueError(f"estimation must be 'cp-full-rcl', 'cpat-rcl', 'pair-cpat', 'cml' or None, got {est!r}.")
+            raise ValueError(
+                f"estimation must be 'cp-full-rcl', 'cpat-rcl', 'pair-cpat', 'cml' or None, got {est!r}."
+            )
         if "mixed" in active_models and est == "pair-cpat":
             raise ValueError(
                 "model_selection(): 'mixed' is a candidate only with estimation 'cp-full-rcl', 'cpat-rcl' or 'cml'."
             )
-        ridges = {k: v for k, v in dict(global_ridge=global_ridge, item_ridge=item_ridge,
-                                         threshold_ridge=threshold_ridge, interaction_ridge=interaction_ridge,
-                                         stretch_ridge=stretch_ridge).items() if v is not None}
+        ridges = {
+            k: v
+            for k, v in dict(
+                global_ridge=global_ridge,
+                item_ridge=item_ridge,
+                threshold_ridge=threshold_ridge,
+                interaction_ridge=interaction_ridge,
+                stretch_ridge=stretch_ridge,
+            ).items()
+            if v is not None
+        }
         if ridges and est == "pair-cpat":
             raise ValueError(
                 f"model_selection({', '.join(ridges)}=...) needs estimation='cp-full-rcl', 'cpat-rcl' or 'cml'."
@@ -15662,7 +16894,8 @@ class MFRM(Rasch):
         cal_kw.update(ridges)
         # candidates calibrated with another estimation are recalibrated with est
         refit = [
-            mod for mod in active_models
+            mod
+            for mod in active_models
             if getattr(self, f"estimation_{mod}", None) not in (None, est)
         ]
         if refit and not explicit:
@@ -15688,7 +16921,8 @@ class MFRM(Rasch):
                     model="mixed",
                     rater_models=self.rater_models,
                     anchors=(
-                        self.anchor_set_mixed if getattr(self, "anchor_set_mixed", None) is not None
+                        self.anchor_set_mixed
+                        if getattr(self, "anchor_set_mixed", None) is not None
                         else self.anchors_mixed
                     ),
                     estimation=est,
@@ -15702,8 +16936,12 @@ class MFRM(Rasch):
         max_possible = self.responses.notna().groupby(level=1).sum().sum(axis=1) * m
         n_persons = int(((total_scores > 0) & (total_scores < max_possible)).sum())
 
-        route = {"cml": "cml", "cp-full-rcl": "composite", "cpat-rcl": "composite"}.get(est, "bootstrap")
-        if test is None:  # the bootstrap test is the only one for estimators without a likelihood
+        route = {"cml": "cml", "cp-full-rcl": "composite", "cpat-rcl": "composite"}.get(
+            est, "bootstrap"
+        )
+        if (
+            test is None
+        ):  # the bootstrap test is the only one for estimators without a likelihood
             test = "LR" if route == "bootstrap" else "AIC"
         if route == "bootstrap" and test != "LR":
             raise ValueError(
@@ -15719,10 +16957,15 @@ class MFRM(Rasch):
 
             Xv = self._virtual_items(active_models[0])[0]
             prep = _esf.prepare(Xv, [int(m)] * Xv.shape[1])
-            ll = {mod: _esf.cond_loglik(Xv, self._virtual_items(mod)[1], prepared=prep)[0] for mod in active_models}
+            ll = {
+                mod: _esf.cond_loglik(Xv, self._virtual_items(mod)[1], prepared=prep)[0]
+                for mod in active_models
+            }
             pen = dict(k_model)
             # the close-fit test's pieces (not under unused_categories='null')
-            pieces = {mod: self._cml_pieces(mod) for mod in active_models if mod != "mixed"}
+            pieces = {
+                mod: self._cml_pieces(mod) for mod in active_models if mod != "mixed"
+            }
             if any(p is None for p in pieces.values()):
                 pieces = None
         elif route == "composite":
@@ -15736,7 +16979,9 @@ class MFRM(Rasch):
                 )
             D, t, u = pieces[active_models[0]]["Dtu"]
             ll = {mod: _selection._ll(D, t, u, p["b"]) for mod, p in pieces.items()}
-            pen = {mod: _selection.penalty(p["H"], p["J_raw"]) for mod, p in pieces.items()}  # AIC: uncorrected
+            pen = {
+                mod: _selection.penalty(p["H"], p["J_raw"]) for mod, p in pieces.items()
+            }  # AIC: uncorrected
         else:
             ll = pen = None
 
@@ -15744,7 +16989,9 @@ class MFRM(Rasch):
         # median category width of the simplest fit's shared thresholds with delta_units='width') and as a
         # proportion of the stretch factors (stretch_delta)
         if delta_units not in ("width", "logits"):
-            raise ValueError(f"delta_units must be 'width' or 'logits', got {delta_units!r}.")
+            raise ValueError(
+                f"delta_units must be 'width' or 'logits', got {delta_units!r}."
+            )
         for nm, v in (("delta", delta), ("stretch_delta", stretch_delta)):
             if v is not None and not (np.isfinite(v) and v >= 0):
                 raise ValueError(f"{nm} must be a number >= 0 or None, got {v!r}.")
@@ -15753,38 +17000,64 @@ class MFRM(Rasch):
         unit = np.nan
         close_route = route == "composite" or (route == "cml" and pieces is not None)
         if not close_route:
-            given = [nm for nm, v in (("delta", delta), ("stretch_delta", stretch_delta)) if v]
+            given = [
+                nm
+                for nm, v in (("delta", delta), ("stretch_delta", stretch_delta))
+                if v
+            ]
             if given and route == "cml":
                 raise ValueError(
                     f"model_selection({', '.join(given)}=...): with estimation='cml' and unused_categories='null' "
                     "there is no close-fit test. Recalibrate without unused_categories='null', or pass "
-                    "estimation='cp-full-rcl'.")
+                    "estimation='cp-full-rcl'."
+                )
             if given:
                 raise ValueError(
                     f"model_selection({', '.join(given)}=...): tolerances need estimation='cp-full-rcl', "
-                    "'cpat-rcl' or 'cml'; the bootstrap test of 'pair-cpat' has no close-fit version.")
+                    "'cpat-rcl' or 'cml'; the bootstrap test of 'pair-cpat' has no close-fit version."
+                )
             tol_d = tol_s = 0.0
         else:
             unit = 1.0
             if delta_units == "width" and tol_d > 0:
-                simplest = next((mod for mod in ("global", "items", "thresholds", "bivector", "matrix")
-                                 if mod in pieces), None)
+                simplest = next(
+                    (
+                        mod
+                        for mod in (
+                            "global",
+                            "items",
+                            "thresholds",
+                            "bivector",
+                            "matrix",
+                        )
+                        if mod in pieces
+                    ),
+                    None,
+                )
                 why = None
                 if int(m) < 2:
                     why = "the maximum score is 1, so there is no category width"
                 elif simplest is None:
                     why = "no candidate has shared thresholds to take the width from"
                 else:
-                    widths = np.diff(pieces[simplest]["b"].reshape(R, n_items, int(m)).mean(axis=(0, 1)))
+                    widths = np.diff(
+                        pieces[simplest]["b"]
+                        .reshape(R, n_items, int(m))
+                        .mean(axis=(0, 1))
+                    )
                     if (widths <= 0).any():
-                        why = (f"the thresholds are disordered (category widths {np.round(widths, 2).tolist()}), so "
-                               "there is no category width")
+                        why = (
+                            f"the thresholds are disordered (category widths {np.round(widths, 2).tolist()}), so "
+                            "there is no category width"
+                        )
                     else:
                         unit = float(np.median(widths))
                 if why is not None:
                     if delta is not None:
-                        raise ValueError(f"model_selection(delta_units='width'): {why} to scale delta by; use "
-                                         "delta_units='logits'.")
+                        raise ValueError(
+                            f"model_selection(delta_units='width'): {why} to scale delta by; use "
+                            "delta_units='logits'."
+                        )
                     warnings.warn(
                         f"model_selection(): the default tolerance delta={tol_d:g} is in median category widths, and "
                         f"{why}; steps adding item or threshold effects therefore have no tolerance. To use one, set delta "
@@ -15804,20 +17077,26 @@ class MFRM(Rasch):
 
         def close(small, large):
             if (small, large) not in close_memo:
-                close_memo[small, large] = self._panel_close_fit(small, large, pieces, unit, tol_d, tol_s)
+                close_memo[small, large] = self._panel_close_fit(
+                    small, large, pieces, unit, tol_d, tol_s
+                )
             return close_memo[small, large]
 
         if test in ("AIC", "BIC"):
             if test == "AIC":
                 crit = {mod: 2 * pen[mod] - 2 * ll[mod] for mod in active_models}
             else:
-                crit = {mod: pen[mod] * np.log(n_persons) - 2 * ll[mod] for mod in active_models}
+                crit = {
+                    mod: pen[mod] * np.log(n_persons) - 2 * ll[mod]
+                    for mod in active_models
+                }
             active_set = set(active_models)
             steps = {}
 
             def decide(small, large):
                 """One step: the criterion prefers large (AIC with aic_relative_likelihood: small's relative
-                likelihood at most alpha) and, with tolerances, the close-fit test rejects."""
+                likelihood at most alpha) and, with tolerances, the close-fit test rejects.
+                """
                 row = {f"Δ{test}": crit[small] - crit[large]}
                 d = crit[small] - crit[large]
                 if test == "AIC" and aic_relative_likelihood:
@@ -15827,10 +17106,14 @@ class MFRM(Rasch):
                         # probability would give
                         r = self._composite_pair(small, large, pieces)
                         tail = r["p"]
-                        d = (float(chi2.isf(tail, r["df"])) if tail > 0 else np.inf) - 2 * r["df"]
+                        d = (
+                            float(chi2.isf(tail, r["df"])) if tail > 0 else np.inf
+                        ) - 2 * r["df"]
                         row["tail p"], row["df"] = float(tail), int(r["df"])
                     elif route == "composite":
-                        c = (pen[large] - pen[small]) / max(k_model[large] - k_model[small], 1)
+                        c = (pen[large] - pen[small]) / max(
+                            k_model[large] - k_model[small], 1
+                        )
                         d = d / c if c > 0 else d
                     rel = float(np.exp(-max(d, 0.0) / 2))
                     row["Relative likelihood"] = rel
@@ -15839,7 +17122,10 @@ class MFRM(Rasch):
                     ok = bool(d > 0)
                 if tol_on and large != "mixed" and self._nested(small, large):
                     cf = close(small, large)
-                    row["Departure"], row["p-value (close fit)"] = cf["departure"], cf["p"]
+                    row["Departure"], row["p-value (close fit)"] = (
+                        cf["departure"],
+                        cf["p"],
+                    )
                     ok = ok and cf["p"] <= alpha
                 row["Kept"] = ok
                 steps[f"{small} > {large}"] = row
@@ -15858,21 +17144,38 @@ class MFRM(Rasch):
             if preferred not in active_set:
                 # the ladder ends on a form not offered (candidate_models without the forms it passes through):
                 # the simplest candidate
-                preferred = min(ladder_models, key=lambda mod: (k_model[mod], crit[mod])) if ladder_models else None
+                preferred = (
+                    min(ladder_models, key=lambda mod: (k_model[mod], crit[mod]))
+                    if ladder_models
+                    else None
+                )
             if "mixed" in active_set:
-                preferred = "mixed" if preferred is None or decide(preferred, "mixed") else preferred
+                preferred = (
+                    "mixed"
+                    if preferred is None or decide(preferred, "mixed")
+                    else preferred
+                )
             preferred = self._walk_back_effect(preferred, active_set, min_effect)
             baseline = min(active_models, key=lambda mod: (k_model[mod], crit[mod]))
-            summary_df = pd.DataFrame(
-                {
-                    mod: (
-                        {"LL": ll[mod], "k": k_model[mod], test: crit[mod]}
-                        if route == "cml"
-                        else {"CL": ll[mod], "k": k_model[mod], "Penalty": pen[mod], test: crit[mod]}
-                    )
-                    for mod in active_models
-                }
-            ).T.sort_values(test).rename_axis("Model")
+            summary_df = (
+                pd.DataFrame(
+                    {
+                        mod: (
+                            {"LL": ll[mod], "k": k_model[mod], test: crit[mod]}
+                            if route == "cml"
+                            else {
+                                "CL": ll[mod],
+                                "k": k_model[mod],
+                                "Penalty": pen[mod],
+                                test: crit[mod],
+                            }
+                        )
+                        for mod in active_models
+                    }
+                )
+                .T.sort_values(test)
+                .rename_axis("Model")
+            )
             summary_df[f"Δ{test}"] = summary_df[test] - crit[baseline]
             steps_df = pd.DataFrame(steps).T.rename_axis("Step")
             if test == "AIC":
@@ -15942,11 +17245,20 @@ class MFRM(Rasch):
                 if route == "cml":
                     df_val = df_map[(null_mod, alt_mod)]
                     lr_stat = max(-2 * (ll[null_mod] - ll[alt_mod]), 0.0)
-                    row = {"LR": lr_stat, "df": df_val, "p-value": float(chi2.sf(lr_stat, df_val))}
+                    row = {
+                        "LR": lr_stat,
+                        "df": df_val,
+                        "p-value": float(chi2.sf(lr_stat, df_val)),
+                    }
                 elif route == "composite":
                     r = self._composite_pair(null_mod, alt_mod, pieces)
-                    row = {"LR": r["statistic"], "df": r["df"], "Scale": r["scale"],
-                           "df (Satterthwaite)": r["df_satterthwaite"], "p-value": r["p"]}
+                    row = {
+                        "LR": r["statistic"],
+                        "df": r["df"],
+                        "Scale": r["scale"],
+                        "df (Satterthwaite)": r["df_satterthwaite"],
+                        "p-value": r["p"],
+                    }
                 else:
                     T, p_b, used = boot[(null_mod, alt_mod)]
                     row = {"Statistic": T, "Resamples": used, "p-value": p_b}
@@ -15954,12 +17266,21 @@ class MFRM(Rasch):
                 p_decide = row["p-value"]
                 if tol_on:
                     cf = close(null_mod, alt_mod)
-                    row["Departure"], row["p-value (close fit)"] = cf["departure"], cf["p"]
+                    row["Departure"], row["p-value (close fit)"] = (
+                        cf["departure"],
+                        cf["p"],
+                    )
                     p_decide = cf["p"]
                 preferred = (
-                    alt_mod if (p_decide <= alpha and effect >= min_effect) else null_mod
+                    alt_mod
+                    if (p_decide <= alpha and effect >= min_effect)
+                    else null_mod
                 )
-                lr_results[f"{null_mod} vs {alt_mod}"] = {**row, "Effect": effect, "Preferred": preferred}
+                lr_results[f"{null_mod} vs {alt_mod}"] = {
+                    **row,
+                    "Effect": effect,
+                    "Preferred": preferred,
+                }
 
             self.model_comparison_mfrm_lr = lr_results
             self.model_comparison_mfrm_lr_summary = pd.DataFrame(
@@ -15967,14 +17288,41 @@ class MFRM(Rasch):
             ).T.rename_axis("Comparison")
 
         if sampling is not None:
-            n_sub = (min(20 * R * (n_items - 1) * max(int(m) - 1, 1), 1500) if sampling == "dynamic"
-                     else sampling)
-            self._subsample_selection(n_sub, int(n_subsamples), test, active_models, est, alpha,
-                                      aic_relative_likelihood, min_effect, no_of_samples, seed, k_model,
-                                      dynamic=sampling == "dynamic")
+            n_sub = (
+                min(20 * R * (n_items - 1) * max(int(m) - 1, 1), 1500)
+                if sampling == "dynamic"
+                else sampling
+            )
+            self._subsample_selection(
+                n_sub,
+                int(n_subsamples),
+                test,
+                active_models,
+                est,
+                alpha,
+                aic_relative_likelihood,
+                min_effect,
+                no_of_samples,
+                seed,
+                k_model,
+                dynamic=sampling == "dynamic",
+            )
 
-    def _subsample_selection(self, n, n_subsamples, test, candidates, estimation, alpha, aic_relative_likelihood,
-                             min_effect, no_of_samples, seed, k_model, dynamic=False):
+    def _subsample_selection(
+        self,
+        n,
+        n_subsamples,
+        test,
+        candidates,
+        estimation,
+        alpha,
+        aic_relative_likelihood,
+        min_effect,
+        no_of_samples,
+        seed,
+        k_model,
+        dynamic=False,
+    ):
         """
         model_selection(sampling=n or 'dynamic'): every candidate refitted on n persons drawn at random (each with
         all their ratings; the candidates' calibration settings), and the comparison (test, no tolerance) made on
@@ -15996,28 +17344,57 @@ class MFRM(Rasch):
         rng = np.random.default_rng(seed)
         named = self.facet_label != "facet element"
         out, failed = [], []
-        for _ in _progress.track(range(n_subsamples), "Model selection: subsamples", unit="subsamples"):
+        for _ in _progress.track(
+            range(n_subsamples), "Model selection: subsamples", unit="subsamples"
+        ):
             pick = ids[np.sort(rng.choice(N, int(n), replace=False))]
             sub_seed = int(rng.integers(2**31 - 1))
             try:
                 with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")  # the full data have already been reported on
-                    sub = MFRM(self.responses[persons.isin(pick)], self.max_score, validate=False,
-                               facet=self.facet if named else None, facet_plural=self.facets if named else None)
-                    sub._se_correction_opt = getattr(self, "_se_correction_opt", "kauermann-carroll")
+                    warnings.simplefilter(
+                        "ignore"
+                    )  # the full data have already been reported on
+                    sub = MFRM(
+                        self.responses[persons.isin(pick)],
+                        self.max_score,
+                        validate=False,
+                        facet=self.facet if named else None,
+                        facet_plural=self.facets if named else None,
+                    )
+                    sub._se_correction_opt = getattr(
+                        self, "_se_correction_opt", "kauermann-carroll"
+                    )
                     for mod in candidates:
                         sub.calibrate(model=mod, **self._calibrate_args_by_model[mod])
-                    sub.model_selection(test=test, candidate_models=list(candidates), estimation=estimation,
-                                        aic_relative_likelihood=aic_relative_likelihood, alpha=alpha, min_effect=0,
-                                        no_of_samples=no_of_samples, seed=sub_seed, delta=0, stretch_delta=0,
-                                        se_correction=sub._se_correction_opt)
-            except Exception as e:  # noqa: BLE001 -- a subsample can lose a facet element, item or category
+                    sub.model_selection(
+                        test=test,
+                        candidate_models=list(candidates),
+                        estimation=estimation,
+                        aic_relative_likelihood=aic_relative_likelihood,
+                        alpha=alpha,
+                        min_effect=0,
+                        no_of_samples=no_of_samples,
+                        seed=sub_seed,
+                        delta=0,
+                        stretch_delta=0,
+                        se_correction=sub._se_correction_opt,
+                    )
+            except (
+                Exception
+            ) as e:  # noqa: BLE001 -- a subsample can lose a facet element, item or category
                 failed.append(repr(e)[:200])
                 continue
             if test == "LR":
-                out.append({k: float(v["p-value"]) for k, v in sub.model_comparison_mfrm_lr.items()})
+                out.append(
+                    {
+                        k: float(v["p-value"])
+                        for k, v in sub.model_comparison_mfrm_lr.items()
+                    }
+                )
             else:
-                out.append(getattr(sub, f"model_comparison_mfrm_{test.lower()}_preferred"))
+                out.append(
+                    getattr(sub, f"model_comparison_mfrm_{test.lower()}_preferred")
+                )
         if not out:
             raise ValueError(
                 f"model_selection(sampling=...): the fits failed on every subsample of {n} persons (first: "
@@ -16040,9 +17417,14 @@ class MFRM(Rasch):
                 share = float(np.mean(np.asarray(ps) <= alpha)) if ps else np.nan
                 rec["p"][key], rec["share_rejecting"][key] = ps, share
                 pref = large if (share > 0.5 and row["Effect"] >= min_effect) else small
-                res[key] = {**{k: v for k, v in row.items() if k != "Preferred"}, "Share rejecting": share,
-                            "Preferred": pref}
-            self.model_comparison_mfrm_lr_summary = pd.DataFrame(res).T.rename_axis("Comparison")
+                res[key] = {
+                    **{k: v for k, v in row.items() if k != "Preferred"},
+                    "Share rejecting": share,
+                    "Preferred": pref,
+                }
+            self.model_comparison_mfrm_lr_summary = pd.DataFrame(res).T.rename_axis(
+                "Comparison"
+            )
         else:
             lab = test.lower()
             counts = pd.Series(out).value_counts()
@@ -16486,7 +17868,9 @@ class MFRM(Rasch):
             from earlier anchors= calls survive later ones with different
             anchor sets. E.g. mfrm.per_rater_model_selection_runs[tuple(my_anchors_1)].table.
         """
-        aic_relative_likelihood = self._resolve_aic_sig_test(aic_relative_likelihood, aic_sig_test)
+        aic_relative_likelihood = self._resolve_aic_sig_test(
+            aic_relative_likelihood, aic_sig_test
+        )
         models = self._candidate_models(
             candidate_models, models, "per_rater_model_selection", excluded_models
         )
@@ -16522,17 +17906,47 @@ class MFRM(Rasch):
         active_models = self._drop_equivalent_models(
             active_models, "per_rater_model_selection()"
         )
-        est = estimation if estimation is not None else getattr(self, "estimation", "cp-full-rcl")
+        est = (
+            estimation
+            if estimation is not None
+            else getattr(self, "estimation", "cp-full-rcl")
+        )
         # tolerances left at None: the defaults with the proper fits (every test), off with 'pair-cpat'
         proper = est in ("cml", "cp-full-rcl", "cpat-rcl")
-        tol_given = dict(delta=delta, delta_max=delta_max, stretch_delta=stretch_delta, delta_measure=delta_measure)
-        defaulted = frozenset(k for k, v in tol_given.items() if v is None) if proper else frozenset()
-        off = {"delta": 0.0, "delta_max": 0.0, "stretch_delta": 0.0, "delta_measure": "overall"}
-        tol = {k: (v if v is not None else (self._TOL_DEFAULTS[k] if proper else off[k])) for k, v in tol_given.items()}
-        delta, delta_max, stretch_delta, delta_measure = (tol["delta"], tol["delta_max"], tol["stretch_delta"],
-                                                          tol["delta_measure"])
-        ridges = dict(global_ridge=global_ridge, item_ridge=item_ridge, threshold_ridge=threshold_ridge,
-                      interaction_ridge=interaction_ridge, stretch_ridge=stretch_ridge)
+        tol_given = dict(
+            delta=delta,
+            delta_max=delta_max,
+            stretch_delta=stretch_delta,
+            delta_measure=delta_measure,
+        )
+        defaulted = (
+            frozenset(k for k, v in tol_given.items() if v is None)
+            if proper
+            else frozenset()
+        )
+        off = {
+            "delta": 0.0,
+            "delta_max": 0.0,
+            "stretch_delta": 0.0,
+            "delta_measure": "overall",
+        }
+        tol = {
+            k: (v if v is not None else (self._TOL_DEFAULTS[k] if proper else off[k]))
+            for k, v in tol_given.items()
+        }
+        delta, delta_max, stretch_delta, delta_measure = (
+            tol["delta"],
+            tol["delta_max"],
+            tol["stretch_delta"],
+            tol["delta_measure"],
+        )
+        ridges = dict(
+            global_ridge=global_ridge,
+            item_ridge=item_ridge,
+            threshold_ridge=threshold_ridge,
+            interaction_ridge=interaction_ridge,
+            stretch_ridge=stretch_ridge,
+        )
         given = [k for k, v in ridges.items() if v is not None]
         if given and est not in ("cml", "cp-full-rcl", "cpat-rcl"):
             raise ValueError(
@@ -16549,12 +17963,30 @@ class MFRM(Rasch):
                     stacklevel=3,
                 )
             return self._per_rater_selection_fitted(
-                anchors, test, sorted(active_models, key=self._MODELS.index), aic_relative_likelihood, alpha, scheme, est,
-                max_passes, threshold_constant, force_global_anchors, delta, delta_units, ridges=ridges,
-                stretch_delta=stretch_delta, delta_measure=delta_measure, delta_max=delta_max,
+                anchors,
+                test,
+                sorted(active_models, key=self._MODELS.index),
+                aic_relative_likelihood,
+                alpha,
+                scheme,
+                est,
+                max_passes,
+                threshold_constant,
+                force_global_anchors,
+                delta,
+                delta_units,
+                ridges=ridges,
+                stretch_delta=stretch_delta,
+                delta_measure=delta_measure,
+                delta_max=delta_max,
                 defaulted=defaulted,
             )
-        if delta or delta_max or any(_stretch_deltas(stretch_delta).values()) or delta_measure != "overall":
+        if (
+            delta
+            or delta_max
+            or any(_stretch_deltas(stretch_delta).values())
+            or delta_measure != "overall"
+        ):
             raise ValueError(
                 f"per_rater_model_selection(delta={delta}, stretch_delta={stretch_delta}, delta_max={delta_max}, "
                 f"delta_measure={delta_measure!r}) needs estimation='cp-full-rcl', 'cpat-rcl' or 'cml'; with "
@@ -16607,7 +18039,9 @@ class MFRM(Rasch):
 
         records = {}
         for rater in _progress.track(
-            list(self.facet_names), f"Per-{self.facet_label} model selection", unit=self.facets_label
+            list(self.facet_names),
+            f"Per-{self.facet_label} model selection",
+            unit=self.facets_label,
         ):
             # All observations made by this rater, single- or multi-marked
             responses_r = self.responses.loc[rater]  # (N_rater, I)
@@ -16692,7 +18126,6 @@ class MFRM(Rasch):
             eff_biv_bis = float(np.max(np.abs(sev_biv - sev_bistretch)))
             eff_glb_cen = float(np.max(np.abs(sev_global - sev_centrality)))
             eff_glb_pha = float(np.max(np.abs(sev_global - sev_pseudo_halo)))
-            eff_glb_bis = float(np.max(np.abs(sev_global - sev_bistretch)))
             eff_cen_bis = float(np.max(np.abs(sev_centrality - sev_bistretch)))
             eff_pha_bis = float(np.max(np.abs(sev_pseudo_halo - sev_bistretch)))
 
@@ -16760,7 +18193,11 @@ class MFRM(Rasch):
                         delta = ic[baseline] - ic[mod]
                         rel = float(np.exp(-max(delta, 0.0) / 2))
                         d_test = k_map[mod] - k_map[baseline]
-                        lev = float(chi2.sf(2 * d_test + 2 * np.log(1 / alpha), d_test)) if d_test > 0 else np.nan
+                        lev = (
+                            float(chi2.sf(2 * d_test + 2 * np.log(1 / alpha), d_test))
+                            if d_test > 0
+                            else np.nan
+                        )
                         return delta > 0 and rel <= alpha, rel, lev
 
                     # step down through the models in AIC order until one passes against the baseline
@@ -16926,9 +18363,17 @@ class MFRM(Rasch):
                         if bistretch_allowed:
                             lr_cb = max(0.0, -2.0 * (ll_cen - ll_bis))
                             lr_hb = max(0.0, -2.0 * (ll_pha - ll_bis))
-                            p_cb, p_hb = float(chi2.sf(lr_cb, 1)), float(chi2.sf(lr_hb, 1))
-                            rec.update({"LR_cen_vs_bis": lr_cb, "p_cen_vs_bis": p_cb,
-                                        "LR_pha_vs_bis": lr_hb, "p_pha_vs_bis": p_hb})
+                            p_cb, p_hb = float(chi2.sf(lr_cb, 1)), float(
+                                chi2.sf(lr_hb, 1)
+                            )
+                            rec.update(
+                                {
+                                    "LR_cen_vs_bis": lr_cb,
+                                    "p_cen_vs_bis": p_cb,
+                                    "LR_pha_vs_bis": lr_hb,
+                                    "p_pha_vs_bis": p_hb,
+                                }
+                            )
                             need_item = p_cb <= alpha and eff_cen_bis >= min_effect
                             need_thr = p_hb <= alpha and eff_pha_bis >= min_effect
                             if need_item and need_thr:
@@ -16952,8 +18397,12 @@ class MFRM(Rasch):
                         selected = "pseudo_halo"
                     # else: neither axis beats global -- stay "global"
 
-                if _PAIR_CPAT_OTHER_STRETCH and selected in ("centrality", "pseudo_halo") and bistretch_allowed \
-                        and "LR_cen_vs_bis" not in rec:
+                if (
+                    _PAIR_CPAT_OTHER_STRETCH
+                    and selected in ("centrality", "pseudo_halo")
+                    and bistretch_allowed
+                    and "LR_cen_vs_bis" not in rec
+                ):
                     # a single stretch reached (from thresholds or items, or from global): the other side's stretch
                     # has not been tested beside it -- bistretch over it (df 1)
                     if selected == "centrality":
@@ -17142,8 +18591,19 @@ class MFRM(Rasch):
     _ITEM_PARAMS = ("items", "bivector", "matrix", "pseudo_halo", "bistretch")
     _THRESHOLD_PARAMS = ("thresholds", "bivector", "matrix", "centrality", "bistretch")
 
-    def _drf_mixed_tests(self, focal, ref_model, focal_model, eligible, wald_alpha, min_anchors, min_count,
-                         no_of_samples=500, seed=None, reference=None):
+    def _drf_mixed_tests(
+        self,
+        focal,
+        ref_model,
+        focal_model,
+        eligible,
+        wald_alpha,
+        min_anchors,
+        min_count,
+        no_of_samples=500,
+        seed=None,
+        reference=None,
+    ):
         """
         drf_test(model='mixed')'s three tests per facet element: global effect (1 df), item effects (I - 1 df) and
         threshold shape (K - 1 df). Each facet element's matrix-layout effects in each group are summarised as the
@@ -17167,9 +18627,10 @@ class MFRM(Rasch):
         element. Returns (global effect, items, thresholds) DataFrames and {facet element: (left-out notes, tested)}.
         """
         from raschpy import _rcl
-        from scipy.stats import norm
 
-        items = list(ref_model.responses.columns.intersection(focal_model.responses.columns))
+        items = list(
+            ref_model.responses.columns.intersection(focal_model.responses.columns)
+        )
         Kc = int(self.max_score)
         names = list(eligible)
         nI = len(items)
@@ -17177,13 +18638,19 @@ class MFRM(Rasch):
 
         def category_counts(m, n):
             x = m.responses.xs(n, level=0)[items]
-            return np.stack([(x == k).sum().to_numpy() for k in range(Kc + 1)], axis=1)  # items x categories
+            return np.stack(
+                [(x == k).sum().to_numpy() for k in range(Kc + 1)], axis=1
+            )  # items x categories
 
         # thresholds next to a score category no facet element used in either group: no data on them, so they are
         # left out of every facet element's fit and the threshold tests use the others (as the joint fits hold
         # them by the thin-width ridge or the width ridge)
-        pooled = sum(category_counts(m, n).sum(axis=0) for m in (ref_model, focal_model) for n in names)
-        absent = (np.minimum(pooled[:-1], pooled[1:]) == 0)
+        pooled = sum(
+            category_counts(m, n).sum(axis=0)
+            for m in (ref_model, focal_model)
+            for n in names
+        )
+        absent = np.minimum(pooled[:-1], pooled[1:]) == 0
         kept = np.flatnonzero(~absent)
         own, notes, counts = {}, {}, {}
         for a, n in enumerate(names):
@@ -17195,25 +18662,41 @@ class MFRM(Rasch):
                     counts[(n, m is focal_model)] = category_counts(m, n).sum(axis=0)
                     c = category_counts(m, n)
                     if reps[n] == "matrix":
-                        low = (np.minimum(c[:, :-1], c[:, 1:]) < min_count) & ~absent[None, :]
+                        low = (np.minimum(c[:, :-1], c[:, 1:]) < min_count) & ~absent[
+                            None, :
+                        ]
                         mask &= ~low
-                        thin += [(items[i], k, lab, int(c[i, k])) for i in range(nI) for k in range(Kc + 1)
-                                 if c[i, k] < min_count and ((k > 0 and low[i, k - 1]) or (k < Kc and low[i, k]))]
+                        thin += [
+                            (items[i], k, lab, int(c[i, k]))
+                            for i in range(nI)
+                            for k in range(Kc + 1)
+                            if c[i, k] < min_count
+                            and ((k > 0 and low[i, k - 1]) or (k < Kc and low[i, k]))
+                        ]
                     if reps[n] in ("thresholds", "bivector"):
                         tot = c.sum(axis=0)
                         low = (np.minimum(tot[:-1], tot[1:]) < min_count) & ~absent
                         mask[:, low] = False
-                        thin += [(None, k, lab, int(tot[k])) for k in range(Kc + 1) if tot[k] < min_count
-                                 and ((k > 0 and low[k - 1]) or (k < Kc and low[k]))]
+                        thin += [
+                            (None, k, lab, int(tot[k]))
+                            for k in range(Kc + 1)
+                            if tot[k] < min_count
+                            and ((k > 0 and low[k - 1]) or (k < Kc and low[k]))
+                        ]
                     if reps[n] in ("items", "bivector"):
                         low = c.sum(axis=1) < min_count
                         mask[low] = False
-                        thin += [(items[i], None, lab, int(c[i].sum())) for i in np.flatnonzero(low)]
+                        thin += [
+                            (items[i], None, lab, int(c[i].sum()))
+                            for i in np.flatnonzero(low)
+                        ]
             own[a] = mask
             notes[n] = sorted(set(thin), key=str)
 
         Ni = _rcl.zero_sum_basis(nI)
-        Nt = np.zeros((Kc, max(len(kept) - 1, 0)))  # threshold coordinates on the thresholds left in
+        Nt = np.zeros(
+            (Kc, max(len(kept) - 1, 0))
+        )  # threshold coordinates on the thresholds left in
         if len(kept) > 1:
             Nt[kept] = _rcl.zero_sum_basis(len(kept))
         # a facet element left with no cells at a threshold: fitted on its remaining thresholds (threshold effects
@@ -17230,7 +18713,9 @@ class MFRM(Rasch):
         fits = {}
         for a in range(len(names)):
             cells = [(b, h) for b in range(nI) for h in range(Kc) if own[a][b, h]]
-            X = np.array([np.concatenate(([1.0], Ni[b], bases[a][h])) for b, h in cells]).reshape(len(cells), -1)
+            X = np.array(
+                [np.concatenate(([1.0], Ni[b], bases[a][h])) for b, h in cells]
+            ).reshape(len(cells), -1)
             ok = X.shape[0] >= X.shape[1] and np.linalg.matrix_rank(X) == X.shape[1]
             fits[a] = (cells, np.linalg.pinv(X) if ok else None)
         failed = [a for a in fits if fits[a][1] is None]
@@ -17249,25 +18734,39 @@ class MFRM(Rasch):
             """(score, group, ratings) for each category next to facet element a's thresholds with no cells that
             a used fewer than min_count times in a group."""
             cats = sorted({k for h in short[a] for k in (h, h + 1)})
-            return [(k, g, int(counts[(names[a], is_focal)][k])) for k in cats
-                    for is_focal, g in ((False, reference), (True, focal))
-                    if counts[(names[a], is_focal)][k] < min_count]
+            return [
+                (k, g, int(counts[(names[a], is_focal)][k]))
+                for k in cats
+                for is_focal, g in ((False, reference), (True, focal))
+                if counts[(names[a], is_focal)][k] < min_count
+            ]
 
         def short_reason(a):
             """'Rater_4 gave 2 ratings of 4 in group B (fewer than min_category_count = 5)': the categories next to
             facet element a's thresholds with no cells."""
             n = names[a]
             cats = sorted({k for h in short[a] for k in (h, h + 1)})
-            parts = [f"{c} rating{'' if c == 1 else 's'} of {k} in group {g}" for k, g, c in short_counts(a)]
-            if not parts:  # 'matrix': fewer than min_count on each item, but not in total
-                parts = [f"fewer than {min_count} ratings of {' or '.join(map(str, cats))} on each item in one "
-                         f"group or the other"]
+            parts = [
+                f"{c} rating{'' if c == 1 else 's'} of {k} in group {g}"
+                for k, g, c in short_counts(a)
+            ]
+            if (
+                not parts
+            ):  # 'matrix': fewer than min_count on each item, but not in total
+                parts = [
+                    f"fewer than {min_count} ratings of {' or '.join(map(str, cats))} on each item in one "
+                    f"group or the other"
+                ]
                 return f"{n} gave {parts[0]}"
             return f"{n} gave {' and '.join(parts)} (fewer than min_category_count = {min_count})"
 
         def short_label(a):
             t = [str(h + 1) for h in short[a]]
-            return f"Threshold {t[0]}" if len(t) == 1 else f"Thresholds {', '.join(t[:-1])} and {t[-1]}"
+            return (
+                f"Threshold {t[0]}"
+                if len(t) == 1
+                else f"Thresholds {', '.join(t[:-1])} and {t[-1]}"
+            )
 
         # each group's matrix-layout effects and their sandwich covariance, and where each facet element's cells sit
         groups = []
@@ -17276,40 +18775,66 @@ class MFRM(Rasch):
             R_, I_, K_ = E.shape
             pos = [list(m.facet_names).index(n) for n in names]
             cols = [list(m.responses.columns).index(it) for it in items]
-            where = [np.array([(r * I_ + cols[b]) * K_ + h for b in range(nI) for h in range(Kc)]) for r in pos]
-            instrument = (m.items_mixed.reindex(items).to_numpy(float), m.thresholds_mixed.to_numpy(float))
+            where = [
+                np.array(
+                    [(r * I_ + cols[b]) * K_ + h for b in range(nI) for h in range(Kc)]
+                )
+                for r in pos
+            ]
+            instrument = (
+                m.items_mixed.reindex(items).to_numpy(float),
+                m.thresholds_mixed.to_numpy(float),
+            )
             groups.append((E.ravel(), C, where, instrument))
         # the instrument's centred item locations and thresholds (the stretch directions), averaged over the groups
         delta_c = np.mean([g[3][0] - g[3][0].mean() for g in groups], axis=0)
         tau_c = np.zeros(Kc)
-        tau_c[kept] = np.mean([g[3][1][kept] - g[3][1][kept].mean() for g in groups], axis=0)
-        omega_items = (delta_c @ Ni) / (delta_c @ delta_c)  # (I - 1): item coordinates -> change in omega
+        tau_c[kept] = np.mean(
+            [g[3][1][kept] - g[3][1][kept].mean() for g in groups], axis=0
+        )
+        omega_items = (delta_c @ Ni) / (
+            delta_c @ delta_c
+        )  # (I - 1): item coordinates -> change in omega
         omega_thr = (tau_c @ Nt) / (tau_c @ tau_c) if Nt.shape[1] else np.zeros(0)
         # the interaction directions on each matrix facet element's remaining cells: an orthonormal basis of
         # what the additive fit leaves
         # on the cells every tested matrix facet element still has, so that the others can be its pool
         inter = {}
-        matrix_ok = [q for q in range(len(names))
-                     if reps[names[q]] == "matrix" and fits[q][1] is not None and q not in short]
-        shared = np.logical_and.reduce([own[q] for q in matrix_ok]) if matrix_ok else None
+        matrix_ok = [
+            q
+            for q in range(len(names))
+            if reps[names[q]] == "matrix" and fits[q][1] is not None and q not in short
+        ]
+        shared = (
+            np.logical_and.reduce([own[q] for q in matrix_ok]) if matrix_ok else None
+        )
         for a in matrix_ok:
             cells = [(b, h) for b in range(nI) for h in range(Kc) if shared[b, h]]
-            X = np.array([np.concatenate(([1.0], Ni[b], Nt[h])) for b, h in cells]).reshape(len(cells), -1)
+            X = np.array(
+                [np.concatenate(([1.0], Ni[b], Nt[h])) for b, h in cells]
+            ).reshape(len(cells), -1)
             if X.shape[0] > X.shape[1] and np.linalg.matrix_rank(X) == X.shape[1]:
                 U, sv, _ = np.linalg.svd(X, full_matrices=True)
-                inter[a] = (cells, U[:, X.shape[1]:])  # cells x (cells - I - K + 1)
+                inter[a] = (cells, U[:, X.shape[1] :])  # cells x (cells - I - K + 1)
         components = {
-            "global": ["severity"], "items": ["severity", "items"], "thresholds": ["severity", "thresholds"],
+            "global": ["severity"],
+            "items": ["severity", "items"],
+            "thresholds": ["severity", "thresholds"],
             "bivector": ["severity", "items", "thresholds"],
             "matrix": ["severity", "items", "thresholds", "interaction"],
-            "centrality": ["severity", "thresholds"], "pseudo_halo": ["severity", "items"],
+            "centrality": ["severity", "thresholds"],
+            "pseudo_halo": ["severity", "items"],
             "bistretch": ["severity", "items", "thresholds"],
         }
-        stretch_items, stretch_thr = ("pseudo_halo", "bistretch"), ("centrality", "bistretch")
+        stretch_items, stretch_thr = ("pseudo_halo", "bistretch"), (
+            "centrality",
+            "bistretch",
+        )
 
         def functional(q, comp, r, project=True):
             """Rows (k x I K, over facet element q's cells) giving test r's component comp of q (project:
-            a stretch facet element's item or threshold component is its change in omega)."""
+            a stretch facet element's item or threshold component is its change in omega).
+            """
             cells, P = fits[q]
             out_cells = [b * Kc + h for b, h in cells]
             if comp == "interaction":
@@ -17345,10 +18870,18 @@ class MFRM(Rasch):
                 for Eg, Cg, where, _ in groups:
                     H = np.zeros((len(names), k, len(Eg)))
                     for x in range(len(names)):
-                        if (x in failed and not (x in level_only and x == owner and list(comps) == ["severity"])) \
-                                or ("thresholds" in comps and x in short):
+                        if (
+                            x in failed
+                            and not (
+                                x in level_only
+                                and x == owner
+                                and list(comps) == ["severity"]
+                            )
+                        ) or ("thresholds" in comps and x in short):
                             continue
-                        H[x][:, where[x]] = np.vstack([functional(x, c, owner, project) for c in comps])
+                        H[x][:, where[x]] = np.vstack(
+                            [functional(x, c, owner, project) for c in comps]
+                        )
                     Hs.append(H)
                 (Hr, Hf), (Er, Cr), (Ef, Cf) = Hs, groups[0][:2], groups[1][:2]
                 D = np.einsum("xkn,n->xk", Hf, Ef) - np.einsum("xkn,n->xk", Hr, Er)
@@ -17374,7 +18907,11 @@ class MFRM(Rasch):
                 n = len(P)
 
                 def cov(S):
-                    return S[r, r] - (S[r, P].sum(axis=0) + S[P, r].sum(axis=0)) / n + S[np.ix_(P, P)].sum(axis=(0, 1)) / n**2
+                    return (
+                        S[r, r]
+                        - (S[r, P].sum(axis=0) + S[P, r].sum(axis=0)) / n
+                        + S[np.ix_(P, P)].sum(axis=(0, 1)) / n**2
+                    )
 
                 Vf, Vr = cov(pr["Sf"]), cov(pr["Sr"])
                 V = Vf + Vr
@@ -17395,16 +18932,29 @@ class MFRM(Rasch):
             """r's pool: the other tested facet elements, dropping one at a time those whose own difference
             from the rest of the pool is significant at wald_alpha (keeping at least min_anchors). Ds: draws of
             the owners' D, for the Monte Carlo p-value."""
-            pool = [q for q in range(len(names)) if q != r and q not in failed
-                    and not ("thresholds" in comps and q in short)]
+            pool = [
+                q
+                for q in range(len(names))
+                if q != r
+                and q not in failed
+                and not ("thresholds" in comps and q in short)
+            ]
             while len(pool) > floor:
-                cand = [q for q in pool if all(c != "interaction" or q in inter for c in comps)]
+                cand = [
+                    q
+                    for q in pool
+                    if all(c != "interaction" or q in inter for c in comps)
+                ]
                 if not cand:
                     break
                 ps = {}
                 for q in cand:
-                    d, _, Vinv, k, nu = contrast(q, [x for x in pool if x != q], comps,
-                                                 D=None if Ds is None else Ds[q])[:5]
+                    d, _, Vinv, k, nu = contrast(
+                        q,
+                        [x for x in pool if x != q],
+                        comps,
+                        D=None if Ds is None else Ds[q],
+                    )[:5]
                     ps[q] = wald(d, Vinv, k, nu)[1]
                 worst = min(ps, key=ps.get)
                 if ps[worst] > wald_alpha:
@@ -17416,22 +18966,31 @@ class MFRM(Rasch):
             """r's pool for a test of comps: one component's trimmed pool, or, for the overall test, the facet
             elements kept in every one of r's component pools (trimming on all components at once, on many df,
             dropped unchanged facet elements too rarely); if fewer than min_anchors are left, those kept in the
-            most component pools are added back. Ds: {component: draws of the owners' D}."""
+            most component pools are added back. Ds: {component: draws of the owners' D}.
+            """
             if len(comps) == 1:
                 return trim(r, comps, None if Ds is None else Ds[comps[0]])
             pools = [trim(r, [c], None if Ds is None else Ds[c]) for c in comps]
             common = [q for q in pools[0] if all(q in p for p in pools[1:])]
             if len(common) < floor:
-                rest = sorted({q for p in pools for q in p} - set(common), key=lambda q: (-sum(q in p for p in pools), q))
+                rest = sorted(
+                    {q for p in pools for q in p} - set(common),
+                    key=lambda q: (-sum(q in p for p in pools), q),
+                )
                 common = sorted(common + rest[: floor - len(common)])
             return common
 
         rng = np.random.default_rng(seed)
         var_noise = np.random.default_rng(rng.integers(2**63))
-        noise = []  # draws of each group's effects about zero, from its sandwich covariance (shared by the tests)
+        noise = (
+            []
+        )  # draws of each group's effects about zero, from its sandwich covariance (shared by the tests)
         for Eg, Cg, _, _ in groups:
             lam, U = np.linalg.eigh((Cg + Cg.T) / 2)
-            noise.append(rng.standard_normal((int(no_of_samples), len(Eg))) @ (U * np.sqrt(np.clip(lam, 0, None))).T)
+            noise.append(
+                rng.standard_normal((int(no_of_samples), len(Eg)))
+                @ (U * np.sqrt(np.clip(lam, 0, None))).T
+            )
 
         def mc_p(r, comps, pool, T):
             """Monte Carlo p-value of r's test with the trimming repeated on each draw: both groups' effects drawn
@@ -17445,18 +19004,33 @@ class MFRM(Rasch):
             draws = {}  # per component, as each component's pool is trimmed on its own
             for c in comps:
                 draws[c] = {}
-                for o in [r] + [q for q in range(len(names))
-                                if q != r and q not in failed and (c != "interaction" or q in inter)
-                                and not (c == "thresholds" and q in short)]:
+                for o in [r] + [
+                    q
+                    for q in range(len(names))
+                    if q != r
+                    and q not in failed
+                    and (c != "interaction" or q in inter)
+                    and not (c == "thresholds" and q in short)
+                ]:
                     pr = prep(o, [c])
-                    base = np.einsum("xkn,n->xk", pr["Hf"], Ef0) - np.einsum("xkn,n->xk", pr["Hr"], Er)
-                    draws[c][o] = base[None] + np.einsum("xkn,bn->bxk", pr["Hf"], noise[1]) - np.einsum(
-                        "xkn,bn->bxk", pr["Hr"], noise[0])
+                    base = np.einsum("xkn,n->xk", pr["Hf"], Ef0) - np.einsum(
+                        "xkn,n->xk", pr["Hr"], Er
+                    )
+                    draws[c][o] = (
+                        base[None]
+                        + np.einsum("xkn,bn->bxk", pr["Hf"], noise[1])
+                        - np.einsum("xkn,bn->bxk", pr["Hr"], noise[0])
+                    )
             exceed = 0
             for b in range(int(no_of_samples)):
                 Ds = {c: {o: v[b] for o, v in draws[c].items()} for c in comps}
                 pool_b = pool_for(r, comps, Ds)
-                d, _, Vinv, q, nu = contrast(r, pool_b, comps, D=np.concatenate([Ds[c][r] for c in comps], axis=1))[:5]
+                d, _, Vinv, q, nu = contrast(
+                    r,
+                    pool_b,
+                    comps,
+                    D=np.concatenate([Ds[c][r] for c in comps], axis=1),
+                )[:5]
                 # the draws hold the covariance fixed; nu / chi2(nu - q + 1) adds the noise of estimating it, so
                 # that with the pool fixed the draws' distribution is the multivariate Welch F reference
                 Tb = wald(d, Vinv, q, nu)[0]
@@ -17468,7 +19042,9 @@ class MFRM(Rasch):
         def holm(p):
             p = np.asarray(p, float)
             order = np.argsort(p)
-            adj = np.maximum.accumulate(np.minimum(1.0, (len(p) - np.arange(len(p))) * p[order]))
+            adj = np.maximum.accumulate(
+                np.minimum(1.0, (len(p) - np.arange(len(p))) * p[order])
+            )
             out = np.empty(len(p))
             out[order] = adj
             return out
@@ -17476,55 +19052,130 @@ class MFRM(Rasch):
         def describe(thin):
             """'Item_2 category 0: 1 rating (focal group 'F')'-style list of the thin categories."""
             return "; ".join(
-                f"{'all items' if it is None else it} category {k}: {c} rating{'' if c == 1 else 's'} ({g} group)"
-                if k is not None else f"{it}: {c} rating{'' if c == 1 else 's'} ({g} group)" for it, k, g, c in thin
+                (
+                    f"{'all items' if it is None else it} category {k}: {c} rating{'' if c == 1 else 's'} ({g} group)"
+                    if k is not None
+                    else f"{it}: {c} rating{'' if c == 1 else 's'} ({g} group)"
+                )
+                for it, k, g, c in thin
             )
 
         def comps_of(r, axis):
-            have = [c for c in components[reps[names[r]]]
-                    if c != "thresholds" or (Nt.shape[1] and r not in short)]
+            have = [
+                c
+                for c in components[reps[names[r]]]
+                if c != "thresholds" or (Nt.shape[1] and r not in short)
+            ]
             if axis == "overall":
                 return have if len(have) > 1 else []
             return [axis] if axis in have else []
 
-        U_items = np.hstack([np.ones((nI, 1)), Ni])  # I x nI on (level, item) coordinates
-        D_w = np.diff(np.eye(Kc), axis=0) @ Nt  # (K - 1) x (K - 1) on threshold coordinates
+        U_items = np.hstack(
+            [np.ones((nI, 1)), Ni]
+        )  # I x nI on (level, item) coordinates
+        D_w = (
+            np.diff(np.eye(Kc), axis=0) @ Nt
+        )  # (K - 1) x (K - 1) on threshold coordinates
         tables = {}
         for axis in ("severity", "items", "thresholds", "interaction", "overall"):
             rows = {}
             for r in range(len(names)):
                 n = names[r]
-                row = {"Group": focal, "Representation": reps[n], "Cells left out": int((~own[r]).sum())}
+                row = {
+                    "Group": focal,
+                    "Representation": reps[n],
+                    "Cells left out": int((~own[r]).sum()),
+                }
                 comps = comps_of(r, axis)
-                if axis in ("interaction", "overall") and "interaction" in components[reps[n]] and r not in inter:
-                    comps = [c for c in comps if c != "interaction"] if axis == "overall" else []
-                if r in short and axis in ("thresholds", "interaction") and axis in components[reps[n]]:
-                    row.update({"T": np.nan, "df": np.nan, "Denominator df": np.nan, "p": np.nan, "Pool": 0,
-                                "Note": f"Not tested: {short_reason(r)}, so {n}'s {short_label(r)} cannot be "
-                                        f"compared between the groups."})
+                if (
+                    axis in ("interaction", "overall")
+                    and "interaction" in components[reps[n]]
+                    and r not in inter
+                ):
+                    comps = (
+                        [c for c in comps if c != "interaction"]
+                        if axis == "overall"
+                        else []
+                    )
+                if (
+                    r in short
+                    and axis in ("thresholds", "interaction")
+                    and axis in components[reps[n]]
+                ):
+                    row.update(
+                        {
+                            "T": np.nan,
+                            "df": np.nan,
+                            "Denominator df": np.nan,
+                            "p": np.nan,
+                            "Pool": 0,
+                            "Note": f"Not tested: {short_reason(r)}, so {n}'s {short_label(r)} cannot be "
+                            f"compared between the groups.",
+                        }
+                    )
                     rows[n] = row
                     continue
                 if r in level_only and axis != "severity":
-                    row.update({"T": np.nan, "df": np.nan, "Denominator df": np.nan, "p": np.nan, "Pool": 0,
-                                "Note": f"not tested: too few cells left to estimate item and threshold effects "
-                                        f"({describe(notes[n])}); only the global effect is tested"})
+                    row.update(
+                        {
+                            "T": np.nan,
+                            "df": np.nan,
+                            "Denominator df": np.nan,
+                            "p": np.nan,
+                            "Pool": 0,
+                            "Note": f"not tested: too few cells left to estimate item and threshold effects "
+                            f"({describe(notes[n])}); only the global effect is tested",
+                        }
+                    )
                     rows[n] = row
                     continue
                 if (r in failed and r not in level_only) or not comps:
-                    row.update({"T": np.nan, "df": np.nan, "Denominator df": np.nan, "p": np.nan, "Pool": 0,
-                                "Note": f"not tested: {describe(notes[n])}" if r in failed else
-                                "too few cells left" if axis == "interaction" and reps[n] == "matrix" else
-                                (f"Thresholds left out: {short_reason(r)}; single component (the global effect test)."
-                                 if r in short else "single component (the global effect test)")
-                                if axis == "overall" else
-                                f"no {'item' if axis == 'items' else 'threshold' if axis == 'thresholds' else 'interaction'} "
-                                f"parameters"})
+                    row.update(
+                        {
+                            "T": np.nan,
+                            "df": np.nan,
+                            "Denominator df": np.nan,
+                            "p": np.nan,
+                            "Pool": 0,
+                            "Note": (
+                                f"not tested: {describe(notes[n])}"
+                                if r in failed
+                                else (
+                                    "too few cells left"
+                                    if axis == "interaction" and reps[n] == "matrix"
+                                    else (
+                                        (
+                                            f"Thresholds left out: {short_reason(r)}; single component (the global effect test)."
+                                            if r in short
+                                            else "single component (the global effect test)"
+                                        )
+                                        if axis == "overall"
+                                        else f"no {'item' if axis == 'items' else 'threshold' if axis == 'thresholds' else 'interaction'} "
+                                        f"parameters"
+                                    )
+                                )
+                            ),
+                        }
+                    )
                     rows[n] = row
                     continue
-                if not [q for q in range(len(names)) if q != r and q not in failed
-                        and not ("thresholds" in comps and q in short)]:
-                    row.update({"T": np.nan, "df": np.nan, "Denominator df": np.nan, "p": np.nan, "Pool": 0,
-                                "Note": "not tested: no other facet element to compare with"})
+                if not [
+                    q
+                    for q in range(len(names))
+                    if q != r
+                    and q not in failed
+                    and not ("thresholds" in comps and q in short)
+                ]:
+                    row.update(
+                        {
+                            "T": np.nan,
+                            "df": np.nan,
+                            "Denominator df": np.nan,
+                            "p": np.nan,
+                            "Pool": 0,
+                            "Note": "not tested: no other facet element to compare with",
+                        }
+                    )
                     rows[n] = row
                     continue
                 pool = pool_for(r, comps)
@@ -17534,47 +19185,85 @@ class MFRM(Rasch):
                     p = mc_p(r, comps, pool, T)
                 note = describe(notes[n])
                 if r in level_only:
-                    note = (f"Global effect only, as the mean over the {len(fits[r][0])} remaining cells (too few to "
-                            f"estimate item and threshold effects): {note}.")
+                    note = (
+                        f"Global effect only, as the mean over the {len(fits[r][0])} remaining cells (too few to "
+                        f"estimate item and threshold effects): {note}."
+                    )
                 elif r in short and axis == "severity":
                     note = f"Global effect tested without {short_label(r)}: {short_reason(r)}."
                 elif r in short and axis == "overall":
                     note = f"Thresholds left out: {short_reason(r)}."
-                row.update({"T": T, "df": q, "Denominator df": nu - q + 1, "p": p, "Pool": len(pool), "Note": note})
+                row.update(
+                    {
+                        "T": T,
+                        "df": q,
+                        "Denominator df": nu - q + 1,
+                        "p": p,
+                        "Pool": len(pool),
+                        "Note": note,
+                    }
+                )
                 if axis == "severity":
-                    row.update({"Difference": float(d[0]), "SE": float(np.sqrt(V[0, 0]))})
+                    row.update(
+                        {"Difference": float(d[0]), "SE": float(np.sqrt(V[0, 0]))}
+                    )
                     for lab, (Eg, _, where, _) in zip(("Reference", "Focal"), groups):
-                        row[lab] = float((functional(r, "severity", r) @ Eg[where[r]])[0])
+                        row[lab] = float(
+                            (functional(r, "severity", r) @ Eg[where[r]])[0]
+                        )
                 elif axis in ("items", "thresholds"):
-                    stretch = reps[n] in (stretch_items if axis == "items" else stretch_thr)
+                    stretch = reps[n] in (
+                        stretch_items if axis == "items" else stretch_thr
+                    )
                     if stretch:
                         row["Difference omega"] = float(d[0])
                         row["SE omega"] = float(np.sqrt(V[0, 0]))
                     # per item (its difference) and per bounded category (its width), on the full coordinates
                     if axis == "items":
-                        dd, VV, *_, Vf, Vr = contrast(r, pool, ["severity", "items"], project=False)
+                        dd, VV, *_, Vf, Vr = contrast(
+                            r, pool, ["severity", "items"], project=False
+                        )
                         L, labels = U_items, [str(it) for it in items]
                     else:
-                        dd, VV, *_, Vf, Vr = contrast(r, pool, ["thresholds"], project=False)
+                        dd, VV, *_, Vf, Vr = contrast(
+                            r, pool, ["thresholds"], project=False
+                        )
                         L, labels = D_w, [f"category {k}" for k in range(1, Kc)]
                     v, S = L @ dd, np.sqrt(np.clip(np.diag(L @ VV @ L.T), 0, None))
-                    if axis == "thresholds":  # a width next to a category no one used: not tested
+                    if (
+                        axis == "thresholds"
+                    ):  # a width next to a category no one used: not tested
                         gone = absent[:-1] | absent[1:]
                         v, S = np.where(gone, np.nan, v), np.where(gone, np.nan, S)
                     # Welch t: each group's variance counted with its own number of persons
                     vf, vr = np.diag(L @ Vf @ L.T), np.diag(L @ Vr @ L.T)
                     with np.errstate(invalid="ignore", divide="ignore"):
-                        nu_w = (vf + vr) ** 2 / (vf**2 / (n_persons[0] - 1) + vr**2 / (n_persons[1] - 1))
+                        nu_w = (vf + vr) ** 2 / (
+                            vf**2 / (n_persons[0] - 1) + vr**2 / (n_persons[1] - 1)
+                        )
                     pe = 2 * t_dist.sf(np.abs(v / S), nu_w)
                     ph = np.full(len(pe), np.nan)
                     ok = np.isfinite(pe)
                     ph[ok] = holm(pe[ok])
                     for lab, vv, ss, pp in zip(labels, v, S, ph):
-                        row[f"Difference {lab}"], row[f"SE {lab}"], row[f"p {lab} (Holm)"] = vv, ss, pp
+                        (
+                            row[f"Difference {lab}"],
+                            row[f"SE {lab}"],
+                            row[f"p {lab} (Holm)"],
+                        ) = (vv, ss, pp)
                 rows[n] = row
             tab = pd.DataFrame(rows).T
             tab.index.name = self.facet.capitalize()
-            for c in ("T", "df", "Denominator df", "p", "Reference", "Focal", "Difference", "SE"):
+            for c in (
+                "T",
+                "df",
+                "Denominator df",
+                "p",
+                "Reference",
+                "Focal",
+                "Difference",
+                "SE",
+            ):
                 if c in tab:
                     tab[c] = tab[c].astype(float)
             tables[axis] = tab
@@ -17584,16 +19273,33 @@ class MFRM(Rasch):
         while len(pool) > floor:
             tests = {}
             for q in pool:
-                d, _, Vinv, k, nu = contrast(q, [x for x in pool if x != q], ["severity"])[:5]
+                d, _, Vinv, k, nu = contrast(
+                    q, [x for x in pool if x != q], ["severity"]
+                )[:5]
                 tests[q] = wald(d, Vinv, k, nu)[1]
             worst = min(tests, key=tests.get)
             if tests[worst] > wald_alpha:
                 break
             pool.remove(worst)
-        sev = [[np.nan if a in failed else float((functional(a, "severity", a) @ g[0][g[2][a]])[0]) for a in
-                range(len(names))] for g in groups]
-        tables["anchor"] = pd.DataFrame({"Anchor": sev[0], "Observed": sev[1],
-                                         "Selected": [a in pool for a in range(len(names))]}, index=names)
+        sev = [
+            [
+                (
+                    np.nan
+                    if a in failed
+                    else float((functional(a, "severity", a) @ g[0][g[2][a]])[0])
+                )
+                for a in range(len(names))
+            ]
+            for g in groups
+        ]
+        tables["anchor"] = pd.DataFrame(
+            {
+                "Anchor": sev[0],
+                "Observed": sev[1],
+                "Selected": [a in pool for a in range(len(names))],
+            },
+            index=names,
+        )
         # omnibus: every tested facet element's differences on all of its own components together, a Wald test
         # (the frame's constraints, e.g. the facet elements' global effects summing to zero, make the covariance
         # singular: df is its rank)
@@ -17603,8 +19309,12 @@ class MFRM(Rasch):
             for x in range(len(names)):
                 if x in failed:
                     continue
-                comps = [c for c in components[reps[names[x]]]
-                         if (c != "interaction" or x in inter) and (c != "thresholds" or (Nt.shape[1] and x not in short))]
+                comps = [
+                    c
+                    for c in components[reps[names[x]]]
+                    if (c != "interaction" or x in inter)
+                    and (c != "thresholds" or (Nt.shape[1] and x not in short))
+                ]
                 rows_x = np.vstack([functional(x, c, x) for c in comps])
                 H = np.zeros((rows_x.shape[0], len(Eg)))
                 H[:, where[x]] = rows_x
@@ -17620,13 +19330,26 @@ class MFRM(Rasch):
         # multivariate Welch F reference (Nel and van der Merwe, 1986; the chi-squared reference is liberal with
         # many df): F = T (nu - df + 1) / (df nu) on (df, nu - df + 1)
         Pk = U[:, keep]
-        nu = _welch_df([Pk.T @ Hf @ Cf @ Hf.T @ Pk, Pk.T @ Hr @ Cr @ Hr.T @ Pk], n_persons)
+        nu = _welch_df(
+            [Pk.T @ Hf @ Cf @ Hf.T @ Pk, Pk.T @ Hr @ Cr @ Hr.T @ Pk], n_persons
+        )
         df2 = nu - df + 1
         F = T * df2 / (df * (df2 + df - 1)) if df2 > 0 else np.nan
-        tables["omnibus"] = {"T": T, "df": df, "F": F, "Denominator df": df2,
-                             "p": float(fdist.sf(F, df, df2)) if df2 > 0 else np.nan}
-        status = {n: (notes[n], "global" if a in level_only else a not in failed, short_counts(a) if a in short else None)
-                  for a, n in enumerate(names)}
+        tables["omnibus"] = {
+            "T": T,
+            "df": df,
+            "F": F,
+            "Denominator df": df2,
+            "p": float(fdist.sf(F, df, df2)) if df2 > 0 else np.nan,
+        }
+        status = {
+            n: (
+                notes[n],
+                "global" if a in level_only else a not in failed,
+                short_counts(a) if a in short else None,
+            )
+            for a, n in enumerate(names)
+        }
         return tables, status
 
     def _drf_mixed_warning(self, status, min_count):
@@ -17641,13 +19364,18 @@ class MFRM(Rasch):
                 if not thin:
                     continue
                 where = "; ".join(
-                    f"{'all items' if it is None else it} category {k}: {c} rating{'' if c == 1 else 's'} ({g} group)"
-                    if k is not None else f"{it}: {c} rating{'' if c == 1 else 's'} ({g} group)"
+                    (
+                        f"{'all items' if it is None else it} category {k}: {c} rating{'' if c == 1 else 's'} ({g} group)"
+                        if k is not None
+                        else f"{it}: {c} rating{'' if c == 1 else 's'} ({g} group)"
+                    )
                     for it, k, g, c in thin
                 )
                 label = f"{n} ({where})"
                 if tested == "global":
-                    level.append(n)  # the cells left out are listed in the tables' Note column
+                    level.append(
+                        n
+                    )  # the cells left out are listed in the tables' Note column
                     continue
                 if not tested:
                     untested.append(label)
@@ -17656,57 +19384,108 @@ class MFRM(Rasch):
                 for it, k, g, c in thin:
                     if k is not None:
                         cats.setdefault(k, set()).add(it)
-                many = [k for k, its in cats.items() if None in its or len(its) > len(self.responses.columns) / 2]
+                many = [
+                    k
+                    for k, its in cats.items()
+                    if None in its or len(its) > len(self.responses.columns) / 2
+                ]
                 (weak if many else reduced).append(label)
         if not (reduced or weak or untested or short or level):
             return
         msg = []
         if short:
+
             def counts(found):
-                return "; ".join(f"score {k}: {c} rating{'' if c == 1 else 's'} in group {g}" for k, g, c in found)
-            who = [f"{n} ({counts(found)})" if found else f"{n} (on each item)" for n, found in short]
+                return "; ".join(
+                    f"score {k}: {c} rating{'' if c == 1 else 's'} in group {g}"
+                    for k, g, c in found
+                )
+
+            who = [
+                f"{n} ({counts(found)})" if found else f"{n} (on each item)"
+                for n, found in short
+            ]
             one = all(len({g for k, g, c in found}) <= 1 for _, found in short)
             names = [n for n, _ in short]
             msg.append(
                 f"drf_test: {' and '.join([', '.join(who[:-1]), who[-1]] if len(who) > 1 else who)} gave fewer than "
                 f"min_category_count = {min_count} ratings in a score category in "
                 f"{'one group' if one else 'one or both groups'}. "
-                + (f"{names[0]}'s global effect is tested on the remaining ratings, but thresholds are not tested; "
-                   if len(names) == 1 else
-                   "Their global effects are tested on the remaining ratings, but their thresholds are not tested; ")
+                + (
+                    f"{names[0]}'s global effect is tested on the remaining ratings, but thresholds are not tested; "
+                    if len(names) == 1
+                    else "Their global effects are tested on the remaining ratings, but their thresholds are not tested; "
+                )
                 + "see the Note columns of drf_table and drf_threshold_table. A lower min_category_count, or "
-                  "collapsing the score category, would allow the threshold test."
+                "collapsing the score category, would allow the threshold test."
             )
         if reduced or weak or untested or level:
-            msg.append(f"drf_test (decomposed tests): categories with fewer than min_category_count={min_count} "
-                       f"ratings.")
+            msg.append(
+                f"drf_test (decomposed tests): categories with fewer than min_category_count={min_count} "
+                f"ratings."
+            )
         if reduced:
-            msg.append(f"Cells left out for {', '.join(reduced)}: the tests use the remaining cells and may be "
-                       f"reduced in power to detect real DRF.")
+            msg.append(
+                f"Cells left out for {', '.join(reduced)}: the tests use the remaining cells and may be "
+                f"reduced in power to detect real DRF."
+            )
         if weak:
-            msg.append(f"A category rarely used on most items for {', '.join(weak)}: the global effect and the "
-                       f"neighbouring category widths are poorly estimated, and the tests may substantially lack power to detect "
-                       f"real DRF.")
+            msg.append(
+                f"A category rarely used on most items for {', '.join(weak)}: the global effect and the "
+                f"neighbouring category widths are poorly estimated, and the tests may substantially lack power to detect "
+                f"real DRF."
+            )
         if level:
-            msg.append(f"Global effect only for {', '.join(level)}: too few ratings left to estimate item and threshold "
-                       f"effects, so the global effect is tested as the mean over the remaining cells, and the item, "
-                       f"threshold and interaction tests are not run; consider collapsing categories.")
+            msg.append(
+                f"Global effect only for {', '.join(level)}: too few ratings left to estimate item and threshold "
+                f"effects, so the global effect is tested as the mean over the remaining cells, and the item, "
+                f"threshold and interaction tests are not run; consider collapsing categories."
+            )
         if untested:
-            msg.append(f"Not tested: {', '.join(untested)}: too few ratings to estimate the global effect and category "
-                       f"widths; consider collapsing categories or a simpler representation.")
+            msg.append(
+                f"Not tested: {', '.join(untested)}: too few ratings to estimate the global effect and category "
+                f"widths; consider collapsing categories or a simpler representation."
+            )
         if reduced or weak or untested or level:
-            msg.append("See the 'Cells left out' and 'Note' columns of drf_table, drf_item_table and "
-                       "drf_threshold_table.")
+            msg.append(
+                "See the 'Cells left out' and 'Note' columns of drf_table, drf_item_table and "
+                "drf_threshold_table."
+            )
         warnings.warn(" ".join(msg), UserWarning, stacklevel=3)
 
     # generality order for the facet elements not under test in the one-pass scheme
-    _MIXED_GENERALITY = ("matrix", "bivector", "bistretch", "items", "thresholds", "pseudo_halo", "centrality",
-                         "global")
+    _MIXED_GENERALITY = (
+        "matrix",
+        "bivector",
+        "bistretch",
+        "items",
+        "thresholds",
+        "pseudo_halo",
+        "centrality",
+        "global",
+    )
 
-    def _per_rater_selection_fitted(self, anchors, test, candidates, aic_relative_likelihood, alpha, scheme, estimation,
-                                    max_passes, threshold_constant, force_global_anchors=False, delta=0.0,
-                                    delta_units="width", ridges=None, _rungs=None, stretch_delta=0.0,
-                                    delta_measure="overall", delta_max=0.0, defaulted=frozenset()):
+    def _per_rater_selection_fitted(
+        self,
+        anchors,
+        test,
+        candidates,
+        aic_relative_likelihood,
+        alpha,
+        scheme,
+        estimation,
+        max_passes,
+        threshold_constant,
+        force_global_anchors=False,
+        delta=0.0,
+        delta_units="width",
+        ridges=None,
+        _rungs=None,
+        stretch_delta=0.0,
+        delta_measure="overall",
+        delta_max=0.0,
+        defaulted=frozenset(),
+    ):
         """
         per_rater_model_selection() on proper fits ('cml', 'cp-full-rcl', 'cpat-rcl'): for each facet element, every candidate
         representation is a joint 'mixed' fit (calibrate(model='mixed')'s design, in the anchors' frame) with the
@@ -17730,9 +19509,13 @@ class MFRM(Rasch):
         if delta_max < 0:
             raise ValueError(f"delta_max must be >= 0, got {delta_max}.")
         if delta_measure not in ("overall", "largest", "either"):
-            raise ValueError(f"delta_measure must be 'overall', 'largest' or 'either', got {delta_measure!r}.")
+            raise ValueError(
+                f"delta_measure must be 'overall', 'largest' or 'either', got {delta_measure!r}."
+            )
         if delta_units not in ("logits", "width"):
-            raise ValueError(f"delta_units must be 'logits' or 'width', got {delta_units!r}.")
+            raise ValueError(
+                f"delta_units must be 'logits' or 'width', got {delta_units!r}."
+            )
         sdelta = _stretch_deltas(stretch_delta)
         # AIC / BIC: after the criterion's choice, step down while the departure is within the tolerances
         gate_on = test != "LR" and (delta > 0 or delta_max > 0 or any(sdelta.values()))
@@ -17750,12 +19533,22 @@ class MFRM(Rasch):
         if anchors is not None:
             unknown = [a for a in anchors if a not in facets]
             if unknown or not anchors:
-                raise ValueError(f"anchors must be a non-empty list of {self.facet_label} names; unknown: {unknown}.")
+                raise ValueError(
+                    f"anchors must be a non-empty list of {self.facet_label} names; unknown: {unknown}."
+                )
         anchor_idx = None if anchors is None else [facets.index(a) for a in anchors]
         # force_global_anchors (the user's choice): the anchors stay on 'global' and are not selected. Otherwise they
         # are selected like the others, starting on 'global', except an anchor with cells cut (cuts need 'global')
-        cut_idx = {facets.index(a) for a in (anchor_set.cuts if anchor_set is not None else {}) if a in facets}
-        free_idx = {facets.index(a) for a in (anchor_set.pattern_free if anchor_set is not None else []) if a in facets}
+        cut_idx = {
+            facets.index(a)
+            for a in (anchor_set.cuts if anchor_set is not None else {})
+            if a in facets
+        }
+        free_idx = {
+            facets.index(a)
+            for a in (anchor_set.pattern_free if anchor_set is not None else [])
+            if a in facets
+        }
         held = (set(anchor_idx or []) - free_idx) if force_global_anchors else cut_idx
 
         I_, K_ = self.no_of_items, int(self.max_score)
@@ -17764,7 +19557,8 @@ class MFRM(Rasch):
             """The candidates for facet element r (from pool, default candidates). A sole anchor stays on 'global'
             (it is the frame). Otherwise every candidate, a part every anchor has being fixed by the anchors'
             average; with cells cut, a candidate that leaves the cut shifts undefined is skipped (for any facet
-            element: one off the anchors on 'global' can be what fixes the instrument at a cut cell)."""
+            element: one off the anchors on 'global' can be what fixes the instrument at a cut cell).
+            """
             pool = candidates if pool is None else pool
             if anchor_idx is None:
                 return list(pool)
@@ -17782,6 +19576,7 @@ class MFRM(Rasch):
                     continue
                 ok.append(m)
             return ok
+
         X = self.responses
         totals = X.groupby(level=1).sum().sum(axis=1)
         maxes = X.notna().groupby(level=1).sum().sum(axis=1) * self.max_score
@@ -17793,8 +19588,12 @@ class MFRM(Rasch):
         def criteria(models, frame="part"):
             key = (tuple(models), frame)
             if key not in cache:
-                design, fit, _ = self._mixed_fit_core(ctx, list(models), anchor_idx, cuts, frame=frame)
-                cache[key] = dict(self._mixed_criteria(ctx, design, fit), converged=fit["converged"])
+                design, fit, _ = self._mixed_fit_core(
+                    ctx, list(models), anchor_idx, cuts, frame=frame
+                )
+                cache[key] = dict(
+                    self._mixed_criteria(ctx, design, fit), converged=fit["converged"]
+                )
             return cache[key]
 
         general = next(m for m in self._MIXED_GENERALITY if m in candidates)
@@ -17802,9 +19601,17 @@ class MFRM(Rasch):
 
         # each representation's item and threshold side: nothing ('0'), a stretch ('S') or a full set ('F'); the
         # two hidden ones (a full set beside a stretch) are used only inside the build-up likelihood ratio ladder
-        side_levels = {"global": ("0", "0"), "pseudo_halo": ("S", "0"), "centrality": ("0", "S"),
-                       "bistretch": ("S", "S"), "items": ("F", "0"), "thresholds": ("0", "F"),
-                       "items_centrality": ("F", "S"), "thresholds_pseudo_halo": ("S", "F"), "bivector": ("F", "F")}
+        side_levels = {
+            "global": ("0", "0"),
+            "pseudo_halo": ("S", "0"),
+            "centrality": ("0", "S"),
+            "bistretch": ("S", "S"),
+            "items": ("F", "0"),
+            "thresholds": ("0", "F"),
+            "items_centrality": ("F", "S"),
+            "thresholds_pseudo_halo": ("S", "F"),
+            "bivector": ("F", "F"),
+        }
 
         def stretch_added(small, large):
             """The stretch factor(s) large adds to small when that is all it adds ('c': item stretch, 'd':
@@ -17823,17 +19630,31 @@ class MFRM(Rasch):
 
         def fitted(models, frame="part"):
             """A joint fit with the matrices of its likelihood ratio tests: (design, fit, criteria, effects).
-            frame: MixedDesign's frame rule ('average': the anchors' average in every part)."""
+            frame: MixedDesign's frame rule ('average': the anchors' average in every part).
+            """
             key = (tuple(models), frame)
             if key not in full:
-                design, fit, stored = self._mixed_fit_core(ctx, list(models), anchor_idx, cuts, frame=frame)
+                design, fit, stored = self._mixed_fit_core(
+                    ctx, list(models), anchor_idx, cuts, frame=frame
+                )
                 if estimation == "cml":
                     # the conditional likelihood: sensitivity and variability both the information
                     H = (fit["info"] + fit["info"].T) / 2
-                    crit = dict(ll=float(fit["ll"]), H=H, J=H, Jac=design.grid_jacobian(fit["theta"]))
+                    crit = dict(
+                        ll=float(fit["ll"]),
+                        H=H,
+                        J=H,
+                        Jac=design.grid_jacobian(fit["theta"]),
+                    )
                 else:
                     crit = self._mixed_criteria(ctx, design, fit, matrices=True)
-                full[key] = (design, fit, crit, self._mixed_quantities(design, fit["theta"])["effects"], stored)
+                full[key] = (
+                    design,
+                    fit,
+                    crit,
+                    self._mixed_quantities(design, fit["theta"])["effects"],
+                    stored,
+                )
             return full[key]
 
         def exact_null(r, small, large, lam, b_hat, rms, var_r, size_fn=None):
@@ -17858,20 +19679,33 @@ class MFRM(Rasch):
                 if "prep" not in ctx:
                     ctx["prep"] = _esf.prepare(Xv, [K_] * (R * I_))
                     Xc = Xv[ctx["prep"].keep]
-                    ctx["obs_counts"] = np.stack([(Xc == k).sum(0) for k in range(K_ + 1)], axis=1)
+                    ctx["obs_counts"] = np.stack(
+                        [(Xc == k).sum(0) for k in range(K_ + 1)], axis=1
+                    )
                 prep = ctx["prep"]
 
                 def fit_to(T):
-                    P = _esf.conditional_moments(Xv, T.reshape(R * I_, K_), prepared=prep, probs=True)["P"]
+                    P = _esf.conditional_moments(
+                        Xv, T.reshape(R * I_, K_), prepared=prep, probs=True
+                    )["P"]
                     C = np.nansum(P[prep.keep], axis=0) - ctx["obs_counts"]
                     lin = np.cumsum(C[:, ::-1], axis=1)[:, ::-1][:, 1:].ravel()
                     out = []
                     for name, d, f, st in (("S", dS, fS, sS), ("L", dL, fL, sL)):
-                        g = _rcl_mod.fit_cml_stretch(Xv, d, warm.get(name, f["theta"]), st["Q"], tol=1e-6,
-                                                     linear=lin, prep=prep, quiet=True)
+                        g = _rcl_mod.fit_cml_stretch(
+                            Xv,
+                            d,
+                            warm.get(name, f["theta"]),
+                            st["Q"],
+                            tol=1e-6,
+                            linear=lin,
+                            prep=prep,
+                            quiet=True,
+                        )
                         warm[name] = g["theta"]
                         out.append((float(g["ll"]), g["theta"]))
                     return out
+
             else:
                 from scipy import sparse
 
@@ -17883,21 +19717,37 @@ class MFRM(Rasch):
                     ue = n0 - te
                     out = []
                     for name, d, f, st in (("S", dS, fS, sS), ("L", dL, fL, sL)):
-                        g = _rcl_mod.fit_mixed_composite(d, D0, te, ue, st["Q"], warm.get(name, f["theta"]),
-                                                         tol=1e-8, fixed=st["fixed"])
+                        g = _rcl_mod.fit_mixed_composite(
+                            d,
+                            D0,
+                            te,
+                            ue,
+                            st["Q"],
+                            warm.get(name, f["theta"]),
+                            tol=1e-8,
+                            fixed=st["fixed"],
+                        )
                         warm[name] = g["theta"]
-                        out.append((_selection._ll(D0, te, ue, d.grid(g["theta"]).ravel()), g["theta"]))
+                        out.append(
+                            (
+                                _selection._ll(D0, te, ue, d.grid(g["theta"]).ravel()),
+                                g["theta"],
+                            )
+                        )
                     return out
 
             def expected_fit(T):
                 (llS, thS), (llL, thL) = fit_to(T)
                 if size_fn is not None:
                     return max(2.0 * (llL - llS), 0.0), size_fn(dS, thS, dL, thL)
-                dep = (np.ravel(self._mixed_quantities(dL, thL)["effects"][r])
-                       - np.ravel(self._mixed_quantities(dS, thS)["effects"][r]))
+                dep = np.ravel(
+                    self._mixed_quantities(dL, thL)["effects"][r]
+                ) - np.ravel(self._mixed_quantities(dS, thS)["effects"][r])
                 return max(2.0 * (llL - llS), 0.0), self._departure_size(dep, var_r)
 
-            return _selection.FittedCloseFitNull(expected_fit, gS, gL - gS, rms, lam, b_hat**2)
+            return _selection.FittedCloseFitNull(
+                expected_fit, gS, gL - gS, rms, lam, b_hat**2
+            )
 
         # an anchor that alone lacks a part defines that part's reference, so its test of the part is empty: it is
         # tested against the anchors' average instead (avg_retest), in every pass (_LONE_ANCHOR "always"). Keeping the
@@ -17907,7 +19757,8 @@ class MFRM(Rasch):
 
         def lone_part(r, small, large, others):
             """Whether large adds nothing to small for anchor r in the anchors' frame: r alone among the anchors lacks
-            the part large adds, so it defines that part's reference and the two are the same model."""
+            the part large adds, so it defines that part's reference and the two are the same model.
+            """
             if anchor_idx is None or r not in anchor_idx:
                 return False
             mS, mL = list(others), list(others)
@@ -17923,7 +19774,8 @@ class MFRM(Rasch):
             (its effects in large minus small, information-weighted RMS in logits) has size delta, computed from the
             responses such a departure would give on average (exact_null; the quadratic approximation where that is
             not available). Large is kept if p <= alpha. Where large adds a single stretch to small (stretch_added),
-            the departure is instead |that stretch factor in large - in small| and delta is stretch_delta."""
+            the departure is instead |that stretch factor in large - in small| and delta is stretch_delta.
+            """
             key = stretch_added(small, large)
             names = (small, large)
             mS, mL = list(others), list(others)
@@ -17942,10 +19794,22 @@ class MFRM(Rasch):
             if q0 >= H.shape[0]:
                 if frame == "part" and anchor_idx is not None and r in anchor_idx:
                     lone_empty.add(r)
-                if frame == "part" and anchor_idx is not None and r in anchor_idx and avg_retest["on"]:
+                if (
+                    frame == "part"
+                    and anchor_idx is not None
+                    and r in anchor_idx
+                    and avg_retest["on"]
+                ):
                     # an anchor that alone lacks the part defines that part's reference, so with the part it is the
                     # same model: test the part against the anchors' average instead
-                    out = lr_test(r, names[0], names[1], others, frame="average", with_max=with_max)
+                    out = lr_test(
+                        r,
+                        names[0],
+                        names[1],
+                        others,
+                        frame="average",
+                        with_max=with_max,
+                    )
                     return dict(out, frame="average")
                 # the frame leaves large nothing to add for r (e.g. the only facet element with a part, which the
                 # average facet element holds at zero): nothing to test, so the smaller is kept
@@ -17960,14 +19824,20 @@ class MFRM(Rasch):
             lam, U = lam[keep], U[:, keep]
             # the departure in large's tested coordinates, and its size: r's effects in large minus in small, RMS
             # over the item x threshold cells
-            gap = _selection.lstsq(JL, (dL.grid(fL["theta"]) - dS.grid(fS["theta"])).ravel())
+            gap = _selection.lstsq(
+                JL, (dL.grid(fL["theta"]) - dS.grid(fS["theta"])).ravel()
+            )
             b_hat = U.T @ Ghi @ (B.T @ gap)[ps]
             # the sampling variances of r's cells in the larger fit (its grid), for an information-weighted size
             Hf = _selection._pinv_sym(cL["H"])
             Gf = Hf @ cL["J"] @ Hf
             var_grid = np.einsum("ij,jk,ik->i", JL, Gf, JL)
             nc = np.size(eL[r])
-            var_r = var_grid[r * nc:(r + 1) * nc] if var_grid.size == len(eL) * nc else None
+            var_r = (
+                var_grid[r * nc : (r + 1) * nc]
+                if var_grid.size == len(eL) * nc
+                else None
+            )
             if key is None:
                 size_fn, d_logits, unit_r = None, delta_logits, unit
                 rms = self._departure_size(np.ravel(eL[r] - eS[r]), var_r)
@@ -17976,11 +19846,16 @@ class MFRM(Rasch):
                 def size_fn(d_s, th_s, d_l, th_l):
                     # one added stretch: its change; both ('cd', bistretch over global): the RMS of the two changes
                     u_s, u_l = d_s.unpack(th_s), d_l.unpack(th_l)
-                    ch = [float(u_l[k][r] - (u_s[k][r] if k in u_s else 1.0)) for k in key]
+                    ch = [
+                        float(u_l[k][r] - (u_s[k][r] if k in u_s else 1.0)) for k in key
+                    ]
                     return float(np.sqrt(np.mean(np.square(ch))))
 
                 # the tolerance: the added stretch's own (item or threshold); both added: the RMS of the two
-                d_logits, unit_r = float(np.sqrt(np.mean([sdelta[k] ** 2 for k in key]))), 1.0
+                d_logits, unit_r = (
+                    float(np.sqrt(np.mean([sdelta[k] ** 2 for k in key]))),
+                    1.0,
+                )
                 rms = size_fn(dS, fS["theta"], dL, fL["theta"])
             exact = None
             if rms > 0 and _EXACT_PER_RATER:
@@ -17994,15 +19869,22 @@ class MFRM(Rasch):
                 # observed one. Where no truth along the observed direction has the size needed, the quadratic
                 # approximation below
                 try:
-                    p = exact.p(lr, d_logits) if d_logits > 0 else _selection.weighted_chi2_sf(lr, lam)
+                    p = (
+                        exact.p(lr, d_logits)
+                        if d_logits > 0
+                        else _selection.weighted_chi2_sf(lr, lam)
+                    )
                     d_hat = exact.delta_hat(lr)
                 except (np.linalg.LinAlgError, ValueError, FloatingPointError):
                     exact = None
             if exact is None:
                 b_u = b_hat / rms if rms > 0 else np.zeros_like(b_hat)
                 shift_u = float((lam * b_u**2).sum())
-                p = (_selection.nc_weighted_chi2_sf(lr, lam, (d_logits * b_u) ** 2) if d_logits > 0
-                     else _selection.weighted_chi2_sf(lr, lam))
+                p = (
+                    _selection.nc_weighted_chi2_sf(lr, lam, (d_logits * b_u) ** 2)
+                    if d_logits > 0
+                    else _selection.weighted_chi2_sf(lr, lam)
+                )
                 excess = max(lr - lam.sum(), 0.0)
                 # bias-corrected RMS departure: LR's excess over its null mean, per unit of departure along b_u
                 d_hat = float(np.sqrt(excess / shift_u)) if shift_u > 0 else np.nan
@@ -18012,9 +19894,19 @@ class MFRM(Rasch):
                 # adds a full set of item or threshold effects; elsewhere the RMS test alone at alpha
                 mx = max_part(r, names[0], names[1], large, Gf)
                 if mx is not None:
-                    p_eff = mx["p"] if delta_measure == "largest" else min(float(p), mx["p"])
-                    out.update(p=p_eff, keep=p_eff <= alpha, p_rms=float(p), p_max=mx["p"],
-                               max_dev=mx["max_dev"] / unit, flagged=mx["flagged"])
+                    p_eff = (
+                        mx["p"]
+                        if delta_measure == "largest"
+                        else min(float(p), mx["p"])
+                    )
+                    out.update(
+                        p=p_eff,
+                        keep=p_eff <= alpha,
+                        p_rms=float(p),
+                        p_max=mx["p"],
+                        max_dev=mx["max_dev"] / unit,
+                        flagged=mx["flagged"],
+                    )
             return out
 
         def max_part(r, small, large_name, large, Gf, point=False):
@@ -18028,7 +19920,8 @@ class MFRM(Rasch):
             returns the first step's p times the number examined. Point (point=True, AIC / BIC): the noise-corrected
             size sqrt(max(deviation^2 - SE^2, 0)) against delta_max. None where the step adds no full set on one
             side (stretches, interactions), no deviation has a standard error, or the reference would have no
-            degree of freedom of its own (e.g. 3 thresholds where small has the threshold stretch)."""
+            degree of freedom of its own (e.g. 3 thresholds where small has the threshold stretch).
+            """
             from scipy.stats import norm
 
             lv_s, lv_l = side_levels.get(small), side_levels.get(large_name)
@@ -18044,23 +19937,37 @@ class MFRM(Rasch):
                 return None
             ck = (id(dL), r, side)
             if ck not in jcache:
+
                 def elems(t):
                     E = self._mixed_quantities(dL, t)["effects"][r]
                     return E.mean(axis=0) if side == 1 else E.mean(axis=1)
 
                 q0 = self._mixed_quantities(dL, th)
                 Jv = np.empty((len(elems(th)), len(th)))
-                for k in range(len(th)):  # central differences: exact, the effects being at most quadratic
+                for k in range(
+                    len(th)
+                ):  # central differences: exact, the effects being at most quadratic
                     e = np.zeros(len(th))
                     e[k] = 1.0
                     Jv[:, k] = (elems(th + e) - elems(th - e)) / 2.0
-                jcache[ck] = (elems(th), Jv, q0["thresholds"] if side == 1 else q0["items"])
+                jcache[ck] = (
+                    elems(th),
+                    Jv,
+                    q0["thresholds"] if side == 1 else q0["items"],
+                )
             v, Jv, base = jcache[ck]
             Sig = Jv @ Gf @ Jv.T
             m = len(v)
-            X = np.ones((m, 1)) if lv_s[side] == "0" else np.column_stack([np.ones(m), base])
-            labels = ([f"Threshold {k + 1}" for k in range(m)] if side == 1
-                      else [str(c) for c in self.responses.columns])
+            X = (
+                np.ones((m, 1))
+                if lv_s[side] == "0"
+                else np.column_stack([np.ones(m), base])
+            )
+            labels = (
+                [f"Threshold {k + 1}" for k in range(m)]
+                if side == 1
+                else [str(c) for c in self.responses.columns]
+            )
             var = np.clip(np.diag(Sig), 1e-300, None)
             tol = delta_max_logits
             flagged, first = [], None
@@ -18086,11 +19993,18 @@ class MFRM(Rasch):
                     if point:
                         stat = float(np.sqrt(max(dev**2 - se2, 0.0)))
                     else:
-                        stat = float(norm.sf((abs(dev) - tol) / se) + norm.cdf((-abs(dev) - tol) / se))
+                        stat = float(
+                            norm.sf((abs(dev) - tol) / se)
+                            + norm.cdf((-abs(dev) - tol) / se)
+                        )
                     cand.append((k, dev, stat))
                 if not cand:
                     break
-                k, dev, stat = (max(cand, key=lambda x: x[2]) if point else min(cand, key=lambda x: x[2]))
+                k, dev, stat = (
+                    max(cand, key=lambda x: x[2])
+                    if point
+                    else min(cand, key=lambda x: x[2])
+                )
                 if first is None:
                     first = dict(dev=dev, stat=stat, n=len(cand))
                 hit = stat > tol if point else stat <= alpha / len(cand)
@@ -18099,17 +20013,26 @@ class MFRM(Rasch):
                 flagged.append(k)
             if first is None:
                 return None
-            return dict(p=min(1.0, first["stat"] * first["n"]) if not point else np.nan,
-                        size=first["stat"] if point else np.nan, max_dev=abs(first["dev"]),
-                        flagged=[labels[k] for k in flagged])
+            return dict(
+                p=min(1.0, first["stat"] * first["n"]) if not point else np.nan,
+                size=first["stat"] if point else np.nan,
+                max_dev=abs(first["dev"]),
+                flagged=[labels[k] for k in flagged],
+            )
 
         def record(rec, small, large, t):
             """A test's columns in the table: p and Delta-hat; with delta_measure 'largest' / 'either' where the
             largest-deviation test applies, also the RMS test's p, that test's p and largest deviation, and the
             items / thresholds it flagged."""
-            rec[f"p {large}>{small}"], rec[f"Delta-hat {large}>{small}"] = t["p"], t["delta_hat"]
+            rec[f"p {large}>{small}"], rec[f"Delta-hat {large}>{small}"] = (
+                t["p"],
+                t["delta_hat"],
+            )
             if "p_max" in t:
-                rec[f"p overall {large}>{small}"], rec[f"p largest {large}>{small}"] = t["p_rms"], t["p_max"]
+                rec[f"p overall {large}>{small}"], rec[f"p largest {large}>{small}"] = (
+                    t["p_rms"],
+                    t["p_max"],
+                )
                 rec[f"Max deviation {large}>{small}"] = t["max_dev"]
                 rec[f"Flagged {large}>{small}"] = ", ".join(t["flagged"])
 
@@ -18119,14 +20042,21 @@ class MFRM(Rasch):
             if large == "matrix":
                 parts = ["interaction"]
             else:
-                (i0, t0), (i1, t1) = side_levels.get(small, ("?", "?")), side_levels.get(large, ("?", "?"))
-                parts = (["item"] if i0 != i1 else []) + (["threshold"] if t0 != t1 else [])
+                (i0, t0), (i1, t1) = side_levels.get(
+                    small, ("?", "?")
+                ), side_levels.get(large, ("?", "?"))
+                parts = (["item"] if i0 != i1 else []) + (
+                    ["threshold"] if t0 != t1 else []
+                )
             done = rec.setdefault("_avg_parts", [])
             for q in parts:
                 if q not in done:
                     done.append(q)
-            rec["Note"] = ("alone among the anchors without the " + " / ".join(f"{q} part" for q in done)
-                           + ", so tested against the anchors' average")
+            rec["Note"] = (
+                "alone among the anchors without the "
+                + " / ".join(f"{q} part" for q in done)
+                + ", so tested against the anchors' average"
+            )
 
         def choose_lr(r, others):
             """The likelihood ratio ladder: matrix > bivector; bivector > items and > thresholds (both dropped:
@@ -18153,10 +20083,17 @@ class MFRM(Rasch):
             if kept("bivector", "matrix"):
                 return "matrix", rec
             # bivector kept over items: the threshold part is needed; over thresholds: the item part is needed
-            need_thr, need_item = kept("items", "bivector"), kept("thresholds", "bivector")
-            win = ("bivector" if need_item and need_thr else "items" if need_item else "thresholds" if need_thr
-                   else "global")
-            stretch = dict(bivector="bistretch", thresholds="centrality", items="pseudo_halo")
+            need_thr, need_item = kept("items", "bivector"), kept(
+                "thresholds", "bivector"
+            )
+            win = (
+                "bivector"
+                if need_item and need_thr
+                else "items" if need_item else "thresholds" if need_thr else "global"
+            )
+            stretch = dict(
+                bivector="bistretch", thresholds="centrality", items="pseudo_halo"
+            )
 
             def add_other_stretch(single):
                 """A single stretch reached: is the other side's stretch also needed (bistretch over it)?"""
@@ -18182,8 +20119,12 @@ class MFRM(Rasch):
                 if need_item_stretch or need_thr_stretch:
                     return ("pseudo_halo" if need_item_stretch else "centrality"), rec
                 # either stretch alone is enough: the one that beat 'global' more clearly
-                return ("centrality" if rec.get("p centrality>global", 1) <= rec.get("p pseudo_halo>global", 1)
-                        else "pseudo_halo"), rec
+                return (
+                    "centrality"
+                    if rec.get("p centrality>global", 1)
+                    <= rec.get("p pseudo_halo>global", 1)
+                    else "pseudo_halo"
+                ), rec
             if kc or kh:
                 # one stretch beat 'global': the other may still be needed alongside it
                 return add_other_stretch("centrality" if kc else "pseudo_halo"), rec
@@ -18204,7 +20145,9 @@ class MFRM(Rasch):
             if "bivector" in cands:
                 # the two hidden representations, checked like the offered ones (with cut cells, one can leave a
                 # cut shift undefined where 'bivector' does not)
-                cands |= set(allowed(r, others, ("items_centrality", "thresholds_pseudo_halo")))
+                cands |= set(
+                    allowed(r, others, ("items_centrality", "thresholds_pseudo_halo"))
+                )
             rec, memo = {}, {}
 
             def kept(small, large, level=alpha):
@@ -18230,7 +20173,10 @@ class MFRM(Rasch):
             def level(side, other):
                 """A side's level with the other side held at other: the full set if it beats the stretch; else the
                 stretch if the stretch or the full set beats nothing; else nothing."""
-                ms = {lv: by_level[(lv, other) if side == 0 else (other, lv)] for lv in "0SF"}
+                ms = {
+                    lv: by_level[(lv, other) if side == 0 else (other, lv)]
+                    for lv in "0SF"
+                }
                 # closed-testing order: first whether the side needs anything (the stretch or the full set beats
                 # nothing), then which level (the full set beats the stretch)
                 if not (kept(ms["0"], ms["S"]) or kept(ms["0"], ms["F"])):
@@ -18272,7 +20218,8 @@ class MFRM(Rasch):
         def choose_ic_up(r, others):
             """AIC / BIC up choose_lr_up's ladder from 'global': each step keeps the larger representation if the
             criterion prefers it (with test='AIC' and aic_relative_likelihood, the smaller's relative likelihood at
-            most alpha, as choose's check) and, with tolerances, its departure is beyond them (within)."""
+            most alpha, as choose's check) and, with tolerances, its departure is beyond them (within).
+            """
             crit, rows, steps, note = {}, {}, {}, {}
 
             def ic(m, frame="part"):
@@ -18280,13 +20227,18 @@ class MFRM(Rasch):
                     models = list(others)
                     models[r] = m
                     v = rows[m, frame] = criteria(models, frame)
-                    crit[m, frame] = (2 * v["pen"] - 2 * v["ll"] if test == "AIC"
-                                      else v["pen"] * np.log(n_persons) - 2 * v["ll"])
+                    crit[m, frame] = (
+                        2 * v["pen"] - 2 * v["ll"]
+                        if test == "AIC"
+                        else v["pen"] * np.log(n_persons) - 2 * v["ll"]
+                    )
                 return crit[m, frame]
 
             def decide(small, large):
                 frame = "part"
-                if (avg_retest["on"] or avg_retest["probe"]) and lone_part(r, small, large, others):
+                if (avg_retest["on"] or avg_retest["probe"]) and lone_part(
+                    r, small, large, others
+                ):
                     # r alone among the anchors lacks the part: in the anchors' frame the step compares a model with
                     # itself. After the passes (avg_retest) the step is made against the anchors' average instead,
                     # as for test='LR'
@@ -18297,22 +20249,32 @@ class MFRM(Rasch):
                 cs, cl = ic(small, frame), ic(large, frame)
                 if test == "AIC" and aic_relative_likelihood:
                     d = cs - cl
-                    if estimation in ("cp-full-rcl", "cpat-rcl"):  # composite likelihoods: rescale by the mean weight
-                        c = ((rows[large, frame]["pen"] - rows[small, frame]["pen"])
-                             / max(rows[large, frame]["k"] - rows[small, frame]["k"], 1))
+                    if estimation in (
+                        "cp-full-rcl",
+                        "cpat-rcl",
+                    ):  # composite likelihoods: rescale by the mean weight
+                        c = (
+                            rows[large, frame]["pen"] - rows[small, frame]["pen"]
+                        ) / max(rows[large, frame]["k"] - rows[small, frame]["k"], 1)
                         d = d / c if c > 0 else d
                     ok = bool(d > 0 and np.exp(-d / 2) <= alpha)
                 else:
                     ok = bool(cl < cs)
                 if ok and gate_on:
-                    ok = (bool(lr_test(r, small, large, others)["keep"]) if _IC_STEP == "test"
-                          else not within(r, small, large, others))
+                    ok = (
+                        bool(lr_test(r, small, large, others)["keep"])
+                        if _IC_STEP == "test"
+                        else not within(r, small, large, others)
+                    )
                 steps[f"{large}>{small}"] = ok
                 return ok
 
             cur, _ = choose_lr_up(r, others, decide=decide)
             # the criterion in the anchors' frame (against the anchors' average where only that was fitted: Note)
-            out = {f"{test} {m}": crit.get((m, "part"), crit.get((m, "average"), np.nan)) for m in candidates}
+            out = {
+                f"{test} {m}": crit.get((m, "part"), crit.get((m, "average"), np.nan))
+                for m in candidates
+            }
             out.update({f"Kept {k}": v for k, v in steps.items()})
             out.update(note)
             return cur, out
@@ -18327,7 +20289,10 @@ class MFRM(Rasch):
             if test == "AIC":
                 crit = {m: 2 * v["pen"] - 2 * v["ll"] for m, v in rows.items()}
             else:
-                crit = {m: v["pen"] * np.log(n_persons) - 2 * v["ll"] for m, v in rows.items()}
+                crit = {
+                    m: v["pen"] * np.log(n_persons) - 2 * v["ll"]
+                    for m, v in rows.items()
+                }
             # ties go to the simplest representation (a candidate an anchor may not take, a sole anchor's or one leaving
             # a cut undefined, is not fitted: its column is NaN)
             simple = {m: k for k, m in enumerate(reversed(self._MIXED_GENERALITY))}
@@ -18336,34 +20301,55 @@ class MFRM(Rasch):
             best = min(tied, key=lambda m: (rows[m]["k"], simple[m]))
             baseline = min(cands, key=lambda m: (rows[m]["k"], simple[m]))
             # the simpler model's relative likelihood: 1 when it has the lowest criterion itself
-            rel_lik, level = (1.0 if test == "AIC" and aic_relative_likelihood else np.nan), np.nan
+            rel_lik, level = (
+                1.0 if test == "AIC" and aic_relative_likelihood else np.nan
+            ), np.nan
             choice = best
             if test == "AIC" and aic_relative_likelihood and best != baseline:
 
                 def check(m):
                     delta = crit[baseline] - crit[m]
-                    if estimation in ("cp-full-rcl", "cpat-rcl"):  # composite likelihoods: rescale by the mean weight
-                        c = (rows[m]["pen"] - rows[baseline]["pen"]) / max(rows[m]["k"] - rows[baseline]["k"], 1)
+                    if estimation in (
+                        "cp-full-rcl",
+                        "cpat-rcl",
+                    ):  # composite likelihoods: rescale by the mean weight
+                        c = (rows[m]["pen"] - rows[baseline]["pen"]) / max(
+                            rows[m]["k"] - rows[baseline]["k"], 1
+                        )
                         delta = delta / c if c > 0 else delta
                     rel = float(np.exp(-max(delta, 0.0) / 2))
                     d_test = rows[m]["k"] - rows[baseline]["k"]
-                    lev = float(chi2.sf(2 * d_test + 2 * np.log(1 / alpha), d_test)) if d_test > 0 else np.nan
+                    lev = (
+                        float(chi2.sf(2 * d_test + 2 * np.log(1 / alpha), d_test))
+                        if d_test > 0
+                        else np.nan
+                    )
                     return delta > 0 and rel <= alpha, rel, lev
 
                 # step down through the candidates in AIC order until one passes against the baseline; the
                 # recorded check is the chosen candidate's (the lowest-AIC candidate's when none passes)
                 choice, (_, rel_lik, level) = baseline, check(best)
-                for m in sorted((m for m in cands if np.isfinite(crit[m])),
-                                key=lambda m: (crit[m], rows[m]["k"], simple[m])):
+                for m in sorted(
+                    (m for m in cands if np.isfinite(crit[m])),
+                    key=lambda m: (crit[m], rows[m]["k"], simple[m]),
+                ):
                     if m == baseline:
                         break
                     ok, r_m, l_m = check(m)
                     if ok:
                         choice, rel_lik, level = m, r_m, l_m
                         break
-            gate_cols = {"Relative likelihood": rel_lik, "Test level": level} if test == "AIC" and aic_relative_likelihood else {}
-            out = dict({f"{test} {m}": crit.get(m, np.nan) for m in candidates}, Best=best, Baseline=baseline,
-                       **gate_cols)
+            gate_cols = (
+                {"Relative likelihood": rel_lik, "Test level": level}
+                if test == "AIC" and aic_relative_likelihood
+                else {}
+            )
+            out = dict(
+                {f"{test} {m}": crit.get(m, np.nan) for m in candidates},
+                Best=best,
+                Baseline=baseline,
+                **gate_cols,
+            )
             if gate_on and choice != baseline:
                 start, choice = choice, step_down(r, others, choice, crit, cands)
                 if choice != start:
@@ -18380,7 +20366,8 @@ class MFRM(Rasch):
         def below(c, cands):
             """The candidates one step simpler than c: bivector for matrix; otherwise those lower on one side
             (items or thresholds) and equal on the other, and bistretch for bivector when neither form with a
-            full set on one side and a stretch on the other is a candidate (so the stretches stay reachable)."""
+            full set on one side and a stretch on the other is a candidate (so the stretches stay reachable).
+            """
             if c == "matrix":
                 return [m for m in cands if m == "bivector"]
             lc = side_levels.get(c)
@@ -18392,18 +20379,28 @@ class MFRM(Rasch):
                 diff = [k for k in (0, 1) if lm[k] != lc[k]]
                 if len(diff) == 1 and order[lm[diff[0]]] < order[lc[diff[0]]]:
                     out.append(m)
-            if (c == "bivector" and "bistretch" in cands
-                    and not any(m in cands for m in ("items_centrality", "thresholds_pseudo_halo"))):
+            if (
+                c == "bivector"
+                and "bistretch" in cands
+                and not any(
+                    m in cands for m in ("items_centrality", "thresholds_pseudo_halo")
+                )
+            ):
                 out.append("bistretch")
             return out
 
         def within(r, small, large, others):
             """AIC / BIC tolerance: is facet element r's departure from small to large within the tolerances?
             RMS: Delta-hat (bias-corrected) at most delta (stretch_delta where large only adds a stretch); max:
-            the largest noise-corrected deviation at most delta_max; 'either': both within."""
+            the largest noise-corrected deviation at most delta_max; 'either': both within.
+            """
             t = lr_test(r, small, large, others, with_max=False)
             key = stretch_added(small, large)
-            tol = (float(np.sqrt(np.mean([sdelta[k] ** 2 for k in key]))) if key is not None else delta)
+            tol = (
+                float(np.sqrt(np.mean([sdelta[k] ** 2 for k in key])))
+                if key is not None
+                else delta
+            )
             dh = t["delta_hat"]
             rms_in = not (np.isfinite(dh) and dh > tol)
             if delta_measure == "overall":
@@ -18414,7 +20411,9 @@ class MFRM(Rasch):
                 mL[r] = large
                 cL = fitted(mL)[2]
                 Hf = _selection._pinv_sym(cL["H"])
-                mx = max_part(r, small, large, fitted(mL), Hf @ cL["J"] @ Hf, point=True)
+                mx = max_part(
+                    r, small, large, fitted(mL), Hf @ cL["J"] @ Hf, point=True
+                )
             if mx is None:
                 return rms_in
             max_in = not mx["flagged"]
@@ -18425,8 +20424,14 @@ class MFRM(Rasch):
             one lowers the criterion and its departure is beyond the tolerance (stretch_delta), the lowest
             criterion among those that do."""
             for _ in range(3):
-                opts = [m for m in cands if stretch_added(c, m) is not None and np.isfinite(crit.get(m, np.nan))
-                        and crit[m] < crit[c] and not within(r, c, m, others)]
+                opts = [
+                    m
+                    for m in cands
+                    if stretch_added(c, m) is not None
+                    and np.isfinite(crit.get(m, np.nan))
+                    and crit[m] < crit[c]
+                    and not within(r, c, m, others)
+                ]
                 if not opts:
                     return c
                 c = min(opts, key=lambda m: crit[m])
@@ -18436,12 +20441,19 @@ class MFRM(Rasch):
             """From the criterion's choice c, move to a candidate one step simpler whose departure is within the
             tolerances (the lowest criterion among those that are), until none is."""
             while True:
-                opts = [m for m in below(c, cands) if np.isfinite(crit.get(m, np.nan)) and within(r, m, c, others)]
+                opts = [
+                    m
+                    for m in below(c, cands)
+                    if np.isfinite(crit.get(m, np.nan)) and within(r, m, c, others)
+                ]
                 if not opts:
                     return c
                 c = min(opts, key=lambda m: crit[m])
 
-        start = ["global" if r in held or r in (anchor_idx or []) else general for r in range(R)]
+        start = [
+            "global" if r in held or r in (anchor_idx or []) else general
+            for r in range(R)
+        ]
         current = list(start)
         # delta in logits: as given, or as a share of the instrument's median category width (the gaps between
         # consecutive shared thresholds, in the starting fit)
@@ -18458,16 +20470,23 @@ class MFRM(Rasch):
                 d0, f0 = fitted(start)[:2]
                 widths = np.diff(self._mixed_quantities(d0, f0["theta"])["thresholds"])
                 if (widths <= 0).any():
-                    why = (f"the thresholds are disordered (category widths {np.round(widths, 2).tolist()}), so there "
-                           "is no category width")
+                    why = (
+                        f"the thresholds are disordered (category widths {np.round(widths, 2).tolist()}), so there "
+                        "is no category width"
+                    )
                 else:
                     median_width = unit = float(np.median(widths))
             if why is not None:
-                set_by_user = [k for k, v in (("delta", delta), ("delta_max", delta_max))
-                               if v > 0 and k not in defaulted]
+                set_by_user = [
+                    k
+                    for k, v in (("delta", delta), ("delta_max", delta_max))
+                    if v > 0 and k not in defaulted
+                ]
                 if set_by_user:
-                    raise ValueError(f"delta_units='width': {why} to scale {' and '.join(set_by_user)} by; use "
-                                     "delta_units='logits'.")
+                    raise ValueError(
+                        f"delta_units='width': {why} to scale {' and '.join(set_by_user)} by; use "
+                        "delta_units='logits'."
+                    )
                 if delta > 0 or delta_max > 0:
                     warnings.warn(
                         f"per_rater_model_selection(): the default tolerances delta={delta:g} and "
@@ -18494,18 +20513,28 @@ class MFRM(Rasch):
                 row = {}
                 for small, large in _rungs:
                     t = lr_test(r, small, large, list(start))
-                    row[f"p {large}>{small}"], row[f"Delta-hat {large}>{small}"] = t["p"], t["delta_hat"]
+                    row[f"p {large}>{small}"], row[f"Delta-hat {large}>{small}"] = (
+                        t["p"],
+                        t["delta_hat"],
+                    )
                 out[facets[r]] = row
             return pd.DataFrame(out).T.rename_axis(self.facet)
-        pick = ((choose_lr_up if _LR_ORDER == "up" else choose_lr) if test == "LR"
-                else (choose_ic_up if _IC_ORDER == "up" else choose))
+        pick = (
+            (choose_lr_up if _LR_ORDER == "up" else choose_lr)
+            if test == "LR"
+            else (choose_ic_up if _IC_ORDER == "up" else choose)
+        )
         table, passes, changed = {}, 0, True
         for r in held:
-            table[facets[r]] = dict(Representation="global", Note=(
-                "anchor (held on 'global': force_global_anchors)"))
+            table[facets[r]] = dict(
+                Representation="global",
+                Note=("anchor (held on 'global': force_global_anchors)"),
+            )
+
         def lone_anchor_retest(models):
             """After the passes: each anchor whose test was empty because it alone lacked a part, retested with that
-            part against the anchors' average (test='LR', 'AIC' or 'BIC'). Returns whether any choice changed."""
+            part against the anchors' average (test='LR', 'AIC' or 'BIC'). Returns whether any choice changed.
+            """
             if anchor_idx is None or (test != "LR" and pick is not choose_ic_up):
                 return False
             moved = False
@@ -18515,7 +20544,9 @@ class MFRM(Rasch):
                 lone_empty.clear()
                 avg_retest["probe"] = True
                 try:
-                    pick(r, models)  # the tests as they stand, to see whether one is empty for r
+                    pick(
+                        r, models
+                    )  # the tests as they stand, to see whether one is empty for r
                 finally:
                     avg_retest["probe"] = False
                 if r not in lone_empty:
@@ -18543,7 +20574,11 @@ class MFRM(Rasch):
             passes = 1
         else:
             visit = list(range(R))
-            if _ANCHOR_ORDER == "worst_first" and anchor_idx is not None and len(anchor_idx) > 1:
+            if (
+                _ANCHOR_ORDER == "worst_first"
+                and anchor_idx is not None
+                and len(anchor_idx) > 1
+            ):
                 # an anchor that departs pulls the shared item locations and thresholds towards itself while it is on
                 # 'global', so the others seem to depart; visited first, it takes its own effects before they are
                 # tested. Ranked by its likelihood ratio for 'matrix' over 'global', the others as at the start
@@ -18554,8 +20589,12 @@ class MFRM(Rasch):
                     mL = list(start)
                     mL[r] = "matrix"
                     try:
-                        lr0[r] = 2.0 * (fitted(mL)[2]["ll"] - fitted(list(start))[2]["ll"])
-                    except Exception:  # e.g. a cut cell 'matrix' leaves undefined: rank it last
+                        lr0[r] = 2.0 * (
+                            fitted(mL)[2]["ll"] - fitted(list(start))[2]["ll"]
+                        )
+                    except (
+                        Exception
+                    ):  # e.g. a cut cell 'matrix' leaves undefined: rank it last
                         lr0[r] = -np.inf
                 ranked = sorted(lr0, key=lambda r: -lr0[r])
                 visit = ranked + [r for r in range(R) if r not in lr0]
@@ -18566,7 +20605,11 @@ class MFRM(Rasch):
                     for r in visit:
                         if r in held:
                             continue
-                        lone_now = _LONE_ANCHOR == "always" and anchor_idx is not None and r in anchor_idx
+                        lone_now = (
+                            _LONE_ANCHOR == "always"
+                            and anchor_idx is not None
+                            and r in anchor_idx
+                        )
                         avg_retest["on"] = lone_now
                         try:
                             choice, row = pick(r, current)
@@ -18586,35 +20629,72 @@ class MFRM(Rasch):
                     UserWarning,
                     stacklevel=3,
                 )
-        self.calibrate(model="mixed", rater_models=dict(zip(facets, current)), anchors=given_anchors,
-                       estimation=estimation, threshold_constant=threshold_constant, **ridges)
+        self.calibrate(
+            model="mixed",
+            rater_models=dict(zip(facets, current)),
+            anchors=given_anchors,
+            estimation=estimation,
+            threshold_constant=threshold_constant,
+            **ridges,
+        )
         for r in cut_idx:
             # fitted on 'global' with a free shift at each cut cell: the representation its cuts imply
             cells = ", ".join(str(lab) for _, lab in anchor_set.cuts[facets[r]])
-            table[facets[r]] = dict(Representation=self.rater_models[facets[r]],
-                                    Note=f"anchor with cells cut ({cells}); not selected")
+            table[facets[r]] = dict(
+                Representation=self.rater_models[facets[r]],
+                Note=f"anchor with cells cut ({cells}); not selected",
+            )
         tab = pd.DataFrame({fe: table[fe] for fe in facets}).T.rename_axis(self.facet)
         # tests involving the representations fitted for the ladder only (a full set on one side beside a
         # stretch on the other) are not reported until those representations are surfaced
-        tab = tab.drop(columns=[c for c in tab.columns
-                                if any(h in c for h in ("items_centrality", "thresholds_pseudo_halo"))])
+        tab = tab.drop(
+            columns=[
+                c
+                for c in tab.columns
+                if any(h in c for h in ("items_centrality", "thresholds_pseudo_halo"))
+            ]
+        )
         self.per_rater_model_selection_table = tab
         self.per_rater_model_selection_counts = tab["Representation"].value_counts()
         self.per_rater_model_selection_info = dict(
-            frame="average facet element (no anchors)" if anchors is None else f"anchors {anchors}",
-            anchors=anchors, test=test, scheme=scheme, passes=passes, estimation=estimation,
-            force_global_anchors=force_global_anchors, fits=len(cache) + len(full), ridges=dict(ridges),
+            frame=(
+                "average facet element (no anchors)"
+                if anchors is None
+                else f"anchors {anchors}"
+            ),
+            anchors=anchors,
+            test=test,
+            scheme=scheme,
+            passes=passes,
+            estimation=estimation,
+            force_global_anchors=force_global_anchors,
+            fits=len(cache) + len(full),
+            ridges=dict(ridges),
             converged_after_max_passes=not changed,
-            **({"delta": delta, "delta_units": delta_units, "median_category_width": median_width,
-                "delta_logits": delta_logits, "stretch_delta": stretch_delta,
-                "item_stretch_delta": sdelta["c"], "threshold_stretch_delta": sdelta["d"],
-                "delta_measure": delta_measure, "delta_max": delta_max,
-                "delta_max_logits": delta_max_logits} if test == "LR" or gate_on else {}),
+            **(
+                {
+                    "delta": delta,
+                    "delta_units": delta_units,
+                    "median_category_width": median_width,
+                    "delta_logits": delta_logits,
+                    "stretch_delta": stretch_delta,
+                    "item_stretch_delta": sdelta["c"],
+                    "threshold_stretch_delta": sdelta["d"],
+                    "delta_measure": delta_measure,
+                    "delta_max": delta_max,
+                    "delta_max_logits": delta_max_logits,
+                }
+                if test == "LR" or gate_on
+                else {}
+            ),
         )
         runs = getattr(self, "per_rater_model_selection_runs", {})
         runs[None if anchors is None else tuple(anchors)] = types.SimpleNamespace(
-            rater_models=self.rater_models, facet_effects_mixed=self.facet_effects_mixed, table=tab,
-            counts=self.per_rater_model_selection_counts, info=self.per_rater_model_selection_info,
+            rater_models=self.rater_models,
+            facet_effects_mixed=self.facet_effects_mixed,
+            table=tab,
+            counts=self.per_rater_model_selection_counts,
+            info=self.per_rater_model_selection_info,
         )
         self.per_rater_model_selection_runs = runs
         return tab
@@ -19000,7 +21080,9 @@ class MFRM(Rasch):
         if getattr(self, "_mixed_fit", False):
             # a joint fit from calibrate(model='mixed'): its frame is fixed when it is fitted
             names = self._anchor_spec(anchors)[0]
-            if names is not None and set(names) != set(self.anchors_mixed or self.facet_names):
+            if names is not None and set(names) != set(
+                self.anchors_mixed or self.facet_names
+            ):
                 raise ValueError(
                     f"model='mixed' was fitted with anchors={self.anchors_mixed}; the frame is part of the fit, so "
                     f"refit with calibrate(model='mixed', rater_models=..., anchors={names}) instead."
@@ -19059,11 +21141,16 @@ class MFRM(Rasch):
 
     def _mixed_anchor_args(self, model, anchors):
         """anchors= for a stats table of a joint 'mixed' fit: the fit is already in its anchors' frame, so its
-        anchors (as a list or an anchor set) mean the fit as it is (None); other anchors need a refit."""
+        anchors (as a list or an anchor set) mean the fit as it is (None); other anchors need a refit.
+        """
         from raschpy._anchors import AnchorSet
 
-        if model != "mixed" or anchors is None or getattr(self, "estimation_mixed", None) == "pair-cpat" \
-                or not getattr(self, "_mixed_fit", False):
+        if (
+            model != "mixed"
+            or anchors is None
+            or getattr(self, "estimation_mixed", None) == "pair-cpat"
+            or not getattr(self, "_mixed_fit", False)
+        ):
             return anchors
         given = anchors.anchors if isinstance(anchors, AnchorSet) else list(anchors)
         own = getattr(self, "anchors_mixed", None)
@@ -19522,8 +21609,12 @@ class MFRM(Rasch):
         if interval is not None and thr_lo is None and thr_se is not None:
             # no stored bounds (e.g. 'mixed'): the t interval the stored bounds are
             z = self._se_quantile(interval)
-            thr_lo = np.asarray(thresholds, dtype=float) - z * np.asarray(thr_se, dtype=float)
-            thr_hi = np.asarray(thresholds, dtype=float) + z * np.asarray(thr_se, dtype=float)
+            thr_lo = np.asarray(thresholds, dtype=float) - z * np.asarray(
+                thr_se, dtype=float
+            )
+            thr_hi = np.asarray(thresholds, dtype=float) + z * np.asarray(
+                thr_se, dtype=float
+            )
         if interval is not None and thr_lo is not None:
             lo_lbl = f"{round((1 - interval) * 50, 1)}%"
             hi_lbl = f"{round((1 + interval) * 50, 1)}%"
@@ -19558,7 +21649,9 @@ class MFRM(Rasch):
         # increase in mean measure from category k-1 to k, pooled over all ratings (observed, person-clustered SE,
         # expected, ratio); per facet element in category_measures_df()
         x, th, pid, _, _, nums, dens = self._mfrm_category_parts(model)
-        inc = self._category_increases(x, th, self._expected_from(nums, dens, range(len(nums))), pid, dp)
+        inc = self._category_increases(
+            x, th, self._expected_from(nums, dens, range(len(nums))), pid, dp
+        )
         inc.index = [f"Threshold {k}" for k in inc.index]
         stats = stats.join(inc)
         setattr(self, f"threshold_stats_{model}", stats)
@@ -19605,7 +21698,8 @@ class MFRM(Rasch):
     def _mfrm_category_parts(self, model):
         """All ratings as flat arrays (scores, the rated persons' locations, person ids, facet elements, cell
         numbers) and, per facet element x item cell, the exact expected-mean numerators and denominators
-        (_expected_category_means over the virtual items; persons estimated if missing)."""
+        (_expected_category_means over the virtual items; persons estimated if missing).
+        """
         if not hasattr(self, f"persons_{model}"):
             if not hasattr(self, f"thresholds_{model}") and model != "mixed":
                 self.calibrate(model=model)
@@ -19629,7 +21723,9 @@ class MFRM(Rasch):
         with np.errstate(invalid="ignore", divide="ignore"):
             return np.where(den > 0, num / den, np.nan)
 
-    def category_measures_df(self, model="global", by="all", dp=3, filename=None, file_format="csv"):
+    def category_measures_df(
+        self, model="global", by="all", dp=3, filename=None, file_format="csv"
+    ):
         """
         The mean location of the persons who received each category (observed mean measure), with the mean the
         model predicts for the same ratings (expected mean measure, sum theta P_k / sum P_k at the person
@@ -19648,14 +21744,17 @@ class MFRM(Rasch):
         expd_all = self._expected_from(nums, dens, range(len(nums)))
         # the pooled table carries the increases too (as threshold_stats_df's), so both tables have the same columns
         pooled = self._category_measure_table(x, th, expd_all, dp).join(
-            self._category_increases(x, th, expd_all, pid, dp))
+            self._category_increases(x, th, expd_all, pid, dp)
+        )
         blocks = {}
         I = self.no_of_items
         for r, name in enumerate(self.facet_names):
             sel = fe == name
             expd = self._expected_from(nums, dens, range(r * I, (r + 1) * I))
             t = self._category_measure_table(x[sel], th[sel], expd, dp)
-            blocks[name] = t.join(self._category_increases(x[sel], th[sel], expd, pid[sel], dp))
+            blocks[name] = t.join(
+                self._category_increases(x[sel], th[sel], expd, pid[sel], dp)
+            )
         per = pd.concat(blocks, names=[str(self.facet).capitalize(), "Category"])
         setattr(self, f"category_measures_{model}", pooled)
         setattr(self, f"category_measures_{self.facets}_{model}", per)
@@ -19843,7 +21942,9 @@ class MFRM(Rasch):
             se = np.array([cat_se_dict[k] for k in cats], dtype=float)
             stats["Prop disordered"] = np.where(
                 se > 0,
-                t_dist.cdf(-w / np.where(se > 0, se, 1.0), max(int(self.no_of_persons) - 1, 1)),
+                t_dist.cdf(
+                    -w / np.where(se > 0, se, 1.0), max(int(self.no_of_persons) - 1, 1)
+                ),
                 np.nan,
             ).round(dp)
         else:
@@ -20440,14 +22541,20 @@ class MFRM(Rasch):
             seed=seed,
         )
         # the divergence test's paired SEs: the stacked sandwich where it applies, otherwise a paired bootstrap
-        if divergence_test is not None and model in ("centrality", "pseudo_halo", "bistretch"):
+        if divergence_test is not None and model in (
+            "centrality",
+            "pseudo_halo",
+            "bistretch",
+        ):
             self._divergence_sandwich = getattr(self, "_divergence_sandwich", {})
             self._divergence_sandwich[model] = (
                 self._divergence_influence(model) if anchors is None else None
             )
             self.divergence_se_method = getattr(self, "divergence_se_method", {})
             self.divergence_se_method[model] = (
-                "sandwich" if self._divergence_sandwich[model] is not None else "bootstrap"
+                "sandwich"
+                if self._divergence_sandwich[model] is not None
+                else "bootstrap"
             )
             if self._divergence_sandwich[model] is None:
                 self._ensure_se(
@@ -21187,7 +23294,9 @@ class MFRM(Rasch):
                 getattr(self, f"category_stats_{model}").to_excel(
                     writer, sheet_name="Category statistics"
                 )
-                getattr(self, f"category_measures_{model}").to_excel(writer, sheet_name="Category mean measures")
+                getattr(self, f"category_measures_{model}").to_excel(
+                    writer, sheet_name="Category mean measures"
+                )
                 getattr(self, f"category_measures_{self.facets}_{model}").to_excel(
                     writer, sheet_name=f"Category mean measures by {self.facet}"[:31]
                 )
@@ -21216,7 +23325,9 @@ class MFRM(Rasch):
             getattr(self, f"category_stats_{model}").to_csv(
                 f"{filename}_category_stats.csv"
             )
-            getattr(self, f"category_measures_{model}").to_csv(f"{filename}_category_measures.csv")
+            getattr(self, f"category_measures_{model}").to_csv(
+                f"{filename}_category_measures.csv"
+            )
             getattr(self, f"category_measures_{self.facets}_{model}").to_csv(
                 f"{filename}_category_measures_{self.facets}.csv"
             )
@@ -24168,8 +26279,10 @@ class MFRM(Rasch):
             # each representation's table, against the simulation's table of the same name (in the
             # simulation's anchors' frame: recovery is guaranteed only under the same anchoring choice)
             out = []
-            for name in sorted(n for n in vars(self) if n.startswith("facet_effects_mixed_")):
-                part = name[len("facet_effects_mixed_"):]
+            for name in sorted(
+                n for n in vars(self) if n.startswith("facet_effects_mixed_")
+            ):
+                part = name[len("facet_effects_mixed_") :]
                 est, se = getattr(self, name), getattr(self, f"rater_se_mixed_{part}")
                 g = getattr(gen, name, None)
                 if g is None:
@@ -24178,12 +26291,28 @@ class MFRM(Rasch):
                     out.append((part, g.reindex(est.index), est, se.reindex(est.index)))
                 elif part in ("centrality", "pseudo_halo", "bistretch"):
                     for col in est.columns:
-                        out.append((f"{part} {col}", g[col].reindex(est.index), est[col], se[col]))
+                        out.append(
+                            (
+                                f"{part} {col}",
+                                g[col].reindex(est.index),
+                                est[col],
+                                se[col],
+                            )
+                        )
                 else:
                     ga = g.copy()
-                    ga.index = est.index if isinstance(est.index, pd.MultiIndex) else ga.index
+                    ga.index = (
+                        est.index if isinstance(est.index, pd.MultiIndex) else ga.index
+                    )
                     ga = ga.reindex(index=est.index, columns=est.columns)
-                    out.append((part, ga.stack(), est.stack(), se.reindex(index=est.index, columns=est.columns).stack()))
+                    out.append(
+                        (
+                            part,
+                            ga.stack(),
+                            est.stack(),
+                            se.reindex(index=est.index, columns=est.columns).stack(),
+                        )
+                    )
             return out
         if model in ("global", "items", "thresholds", "matrix"):
             est = getattr(self, f"{prefix}facet_effects_{model}")

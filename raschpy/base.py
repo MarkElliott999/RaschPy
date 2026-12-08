@@ -94,7 +94,8 @@ sns.set_style("whitegrid")
 
 def _disorder_flag(widths):
     """category_stats Disordered: True for a negative category width, False for a positive one, NaN for one the data
-    do not identify (inf / NaN, next to a category kept with unused_categories='null')."""
+    do not identify (inf / NaN, next to a category kept with unused_categories='null').
+    """
     w = np.asarray(widths, dtype=float)
     if np.isfinite(w).all():
         return w < 0
@@ -104,10 +105,22 @@ def _disorder_flag(widths):
     return out
 
 
-
 # ------------------------------------------------------------------------------ renaming in place
-_RENAME_EXCLUDE = frozenset({"original_data", "_original_max", "_original_exogenous", "edits", "_init_drop_names",
-                             "_call_log", "derived", "parent", "derived_name", "derivation", "_keep_original_data"})
+_RENAME_EXCLUDE = frozenset(
+    {
+        "original_data",
+        "_original_max",
+        "_original_exogenous",
+        "edits",
+        "_init_drop_names",
+        "_call_log",
+        "derived",
+        "parent",
+        "derived_name",
+        "derivation",
+        "_keep_original_data",
+    }
+)
 
 
 def _relabel(v, mapping, suffix_kind=False, _seen=None, protect=frozenset()):
@@ -132,16 +145,26 @@ def _relabel(v, mapping, suffix_kind=False, _seen=None, protect=frozenset()):
     if isinstance(v, (bool, int, float, complex, np.number, type(None))):
         return v
     if isinstance(v, (pd.Index, pd.DataFrame, pd.Series)):
+
         def lab(x):
             if isinstance(x, tuple):
                 return tuple(lab(y) for y in x)
             if isinstance(x, str):
                 return mapping[x] if x in mapping else suffixed(x)
             return x
+
         def relab_index(ix):
             if isinstance(ix, pd.MultiIndex):
-                return pd.MultiIndex.from_tuples([lab(t) for t in ix], names=ix.names) if len(ix) else ix
-            if ix.dtype == object or ix.dtype.kind in ("U", "O") or str(ix.dtype) in ("str", "string"):
+                return (
+                    pd.MultiIndex.from_tuples([lab(t) for t in ix], names=ix.names)
+                    if len(ix)
+                    else ix
+                )
+            if (
+                ix.dtype == object
+                or ix.dtype.kind in ("U", "O")
+                or str(ix.dtype) in ("str", "string")
+            ):
                 labels = [lab(x) for x in ix]
                 try:
                     return pd.Index(labels, name=ix.name, dtype=ix.dtype)
@@ -150,6 +173,7 @@ def _relabel(v, mapping, suffix_kind=False, _seen=None, protect=frozenset()):
             if isinstance(ix, pd.CategoricalIndex):
                 return ix.rename_categories(lambda x: lab(x))
             return ix
+
         if isinstance(v, pd.Index):
             return relab_index(v)
         out = v.copy()
@@ -159,18 +183,38 @@ def _relabel(v, mapping, suffix_kind=False, _seen=None, protect=frozenset()):
             for k, c in enumerate(out.columns):
                 col = out.iloc[:, k]
                 if col.dtype == object or str(col.dtype) in ("str", "string"):
-                    out.iloc[:, k] = col.map(lambda x: _relabel(x, mapping, suffix_kind, _seen, protect)).astype(col.dtype)
+                    out.iloc[:, k] = col.map(
+                        lambda x: _relabel(x, mapping, suffix_kind, _seen, protect)
+                    ).astype(col.dtype)
         elif out.dtype == object or str(out.dtype) in ("str", "string"):
-            out = out.map(lambda x: _relabel(x, mapping, suffix_kind, _seen, protect)).astype(out.dtype)
+            out = out.map(
+                lambda x: _relabel(x, mapping, suffix_kind, _seen, protect)
+            ).astype(out.dtype)
         return out
     if isinstance(v, np.ndarray):
         if v.dtype == object:
-            return np.array([_relabel(x, mapping, suffix_kind, _seen, protect) for x in v.ravel()], dtype=object).reshape(v.shape)
+            return np.array(
+                [_relabel(x, mapping, suffix_kind, _seen, protect) for x in v.ravel()],
+                dtype=object,
+            ).reshape(v.shape)
         return v
     if isinstance(v, dict):
-        return type(v)((_relabel(k, mapping, suffix_kind, _seen, protect), _relabel(x, mapping, suffix_kind, _seen, protect))
-                       for k, x in v.items()) if type(v) is not dict else {
-            _relabel(k, mapping, suffix_kind, _seen, protect): _relabel(x, mapping, suffix_kind, _seen, protect) for k, x in v.items()}
+        return (
+            type(v)(
+                (
+                    _relabel(k, mapping, suffix_kind, _seen, protect),
+                    _relabel(x, mapping, suffix_kind, _seen, protect),
+                )
+                for k, x in v.items()
+            )
+            if type(v) is not dict
+            else {
+                _relabel(k, mapping, suffix_kind, _seen, protect): _relabel(
+                    x, mapping, suffix_kind, _seen, protect
+                )
+                for k, x in v.items()
+            }
+        )
     if isinstance(v, (list, tuple, set, frozenset)):
         items = [_relabel(x, mapping, suffix_kind, _seen, protect) for x in v]
         if isinstance(v, tuple) and hasattr(v, "_fields"):
@@ -186,6 +230,7 @@ def _relabel(v, mapping, suffix_kind=False, _seen=None, protect=frozenset()):
             v.__dict__[k] = _relabel(x, mapping, suffix_kind, _seen, protect)
         return v
     return v
+
 
 class _SimParams:
     """
@@ -339,15 +384,32 @@ def _save_table(table, filename, file_format="csv"):
         raise ValueError(f"file_format must be 'csv' or 'xlsx', not {file_format!r}.")
 
 
-COND_VAR_ZERO = 1e-10  # conditional variances below this are 0 (responses fixed by the total)
+COND_VAR_ZERO = (
+    1e-10  # conditional variances below this are 0 (responses fixed by the total)
+)
 MARTIN_LOF_SPARSE = 0.25  # share of score cells with < 5 persons above which the chi-square p is conservative
 
 
 _FIT_FIRST = (
-    "person", "person_estimates", "csem", "score_lookup", "score_lookup_table", "icc", "crcs",
-    "threshold_ccs", "iic", "tcc", "test_info", "test_csem", "wright_map",
+    "person",
+    "person_estimates",
+    "csem",
+    "score_lookup",
+    "score_lookup_table",
+    "icc",
+    "crcs",
+    "threshold_ccs",
+    "iic",
+    "tcc",
+    "test_info",
+    "test_csem",
+    "wright_map",
 )
-_PERSONS_FIRST = ("class_intervals", "class_intervals_cats", "class_intervals_thresholds")
+_PERSONS_FIRST = (
+    "class_intervals",
+    "class_intervals_cats",
+    "class_intervals_thresholds",
+)
 _FIT_STATISTICS_FIRST = ("std_residuals_plot",)
 
 
@@ -379,7 +441,6 @@ def _calibrate_on_demand(cls, fitted):
             setattr(cls, name, wrap(name, f))
 
 
-
 class _PrefixedAttrs:
     """Attribute access to obj.{prefix}_{name} (model_selection's result attributes, set under one stem per
     comparison)."""
@@ -393,6 +454,7 @@ class _PrefixedAttrs:
 
     def __getattr__(self, name):
         return getattr(self._obj, f"{self._prefix}_{name}")
+
 
 class Rasch:
     """
@@ -627,14 +689,23 @@ class Rasch:
     @property
     def threshold_dif_table(self):
         """Deprecated name (v2.1.0) of self.dcf_table, dif_test()'s differential category functioning (DCF) table
-        (category widths; not differential step functioning, which 'threshold DIF' suggests). FutureWarning."""
-        warnings.warn("threshold_dif_table is deprecated: use dcf_table (the differential category functioning "
-                      "table, tested on the category widths).", FutureWarning, stacklevel=2)
+        (category widths; not differential step functioning, which 'threshold DIF' suggests). FutureWarning.
+        """
+        warnings.warn(
+            "threshold_dif_table is deprecated: use dcf_table (the differential category functioning "
+            "table, tested on the category widths).",
+            FutureWarning,
+            stacklevel=2,
+        )
         return self.dcf_table
 
     @threshold_dif_table.setter
     def threshold_dif_table(self, value):
-        warnings.warn("threshold_dif_table is deprecated: use dcf_table.", FutureWarning, stacklevel=2)
+        warnings.warn(
+            "threshold_dif_table is deprecated: use dcf_table.",
+            FutureWarning,
+            stacklevel=2,
+        )
         self.dcf_table = value
 
     def check_data_connectivity(self):
@@ -1252,7 +1323,9 @@ class Rasch:
         eye = np.eye(S.shape[1])
         for start in range(0, N, chunk):
             sl = slice(start, min(start + chunk, N))
-            M = eye[None] - S.T @ person_bread(sl) @ S  # S' B_n S for each person (batched matmul)
+            M = (
+                eye[None] - S.T @ person_bread(sl) @ S
+            )  # S' B_n S for each person (batched matmul)
             lam, V = np.linalg.eigh((M + M.transpose(0, 2, 1)) / 2)
             good = np.isfinite(lam).all(axis=1) & (lam.min(axis=1) > 1e-8)
             if not good.any():
@@ -1260,7 +1333,13 @@ class Rasch:
             u = U[sl][good]
             y = u @ S  # S' u
             Vg = V[good]  # z = V diag(lam^-1/2) V' y for each person
-            z = (Vg @ ((Vg.transpose(0, 2, 1) @ y[:, :, None])[:, :, 0] / np.sqrt(lam[good]))[:, :, None])[:, :, 0]
+            z = (
+                Vg
+                @ (
+                    (Vg.transpose(0, 2, 1) @ y[:, :, None])[:, :, 0]
+                    / np.sqrt(lam[good])
+                )[:, :, None]
+            )[:, :, 0]
             adj = z @ T.T + (u - (u @ Qk) @ Qk.T)
             block = out[sl]
             block[good] = np.where(np.isfinite(adj), adj, u)
@@ -1480,17 +1559,43 @@ class Rasch:
     # but each edit is applied to the current data and cannot be undone.
     # ------------------------------------------------------------------
     # kept through an in-place rebuild (the constructor resets everything else)
-    _EDIT_KEEP = ("original_data", "_keep_original_data", "_original_max", "_original_exogenous", "edits",
-                  "_init_drop_names", "_call_log", "derived", "parent", "derived_name", "derivation", "generating")
-    _EDIT_RECORDS = dict(dropped_items=list, dropped_persons=list, deleted_responses=list, reversed_items=list,
-                         rescored_items=dict, combined_items=dict, resolved_items=dict, dropped_facet_elements_edits=list)
+    _EDIT_KEEP = (
+        "original_data",
+        "_keep_original_data",
+        "_original_max",
+        "_original_exogenous",
+        "edits",
+        "_init_drop_names",
+        "_call_log",
+        "derived",
+        "parent",
+        "derived_name",
+        "derivation",
+        "generating",
+    )
+    _EDIT_RECORDS = dict(
+        dropped_items=list,
+        dropped_persons=list,
+        deleted_responses=list,
+        reversed_items=list,
+        rescored_items=dict,
+        combined_items=dict,
+        resolved_items=dict,
+        dropped_facet_elements_edits=list,
+    )
 
     def _store_original(self, passed, keep_original_data):
         """Constructor step: keep the responses as passed (a simulation's responses) as original_data, unless
         keep_original_data=False, and start the edit history and records."""
         self._keep_original_data = bool(keep_original_data)
-        data = passed if isinstance(passed, pd.DataFrame) else getattr(passed, "responses", None)
-        self.original_data = data.copy() if (keep_original_data and data is not None) else None
+        data = (
+            passed
+            if isinstance(passed, pd.DataFrame)
+            else getattr(passed, "responses", None)
+        )
+        self.original_data = (
+            data.copy() if (keep_original_data and data is not None) else None
+        )
         self.edits = []
         self._reset_edit_records()
 
@@ -1529,12 +1634,19 @@ class Rasch:
             self.__dict__.setdefault("_init_drop_names", [])
 
     def _records_now(self):
-        return {k: (list(getattr(self, k, [])) if t is list else dict(getattr(self, k, {})))
-                for k, t in self._EDIT_RECORDS.items()}
+        return {
+            k: (list(getattr(self, k, [])) if t is list else dict(getattr(self, k, {})))
+            for k, t in self._EDIT_RECORDS.items()
+        }
 
     def _state_now(self):
-        return dict(data=self._edit_source(), maxs=self._max_dict(), exog=self._init_kwargs.get("exogenous"),
-                    records=self._records_now(), init_drop=list(self.__dict__.get("_init_drop_names", [])))
+        return dict(
+            data=self._edit_source(),
+            maxs=self._max_dict(),
+            exog=self._init_kwargs.get("exogenous"),
+            records=self._records_now(),
+            init_drop=list(self.__dict__.get("_init_drop_names", [])),
+        )
 
     def _replay_state(self, edits, init_drop=None):
         """original_data with the edits applied: data, maximum scores, exogenous table, records."""
@@ -1544,9 +1656,17 @@ class Rasch:
                 "This edit needs the original data, which were not kept (keep_original_data=False when the "
                 "object was created)."
             )
-        state = dict(data=orig.copy(), maxs=dict(self._original_max), exog=self._original_exogenous,
-                     records={k: t() for k, t in self._EDIT_RECORDS.items()},
-                     init_drop=list(self.__dict__.get("_init_drop_names", []) if init_drop is None else init_drop))
+        state = dict(
+            data=orig.copy(),
+            maxs=dict(self._original_max),
+            exog=self._original_exogenous,
+            records={k: t() for k, t in self._EDIT_RECORDS.items()},
+            init_drop=list(
+                self.__dict__.get("_init_drop_names", [])
+                if init_drop is None
+                else init_drop
+            ),
+        )
         for step in edits:
             self._apply_step(state, step)
         return state
@@ -1562,7 +1682,9 @@ class Rasch:
             state["maxs"] = {m.get(k, k): v for k, v in maxs.items()}
         elif kind == "rename_persons":
             m = step["mapping"]
-            state["data"] = data.rename(index=m, level=1) if multi else data.rename(index=m)
+            state["data"] = (
+                data.rename(index=m, level=1) if multi else data.rename(index=m)
+            )
             if state["exog"] is not None:
                 state["exog"] = state["exog"].rename(index=m)
         elif kind == "rename_facet_elements":
@@ -1583,7 +1705,9 @@ class Rasch:
         elif kind == "delete_responses":
             data = data.copy()
             for cell in step["cells"]:
-                row, item = (cell[0], cell[1]) if not multi else ((cell[0], cell[1]), cell[2])
+                row, item = (
+                    (cell[0], cell[1]) if not multi else ((cell[0], cell[1]), cell[2])
+                )
                 data.loc[row, item] = np.nan
             state["data"] = data
             rec["deleted_responses"] += list(step["cells"])
@@ -1599,7 +1723,9 @@ class Rasch:
         elif kind == "rescore":
             data = data.copy()
             for i, mp in step["mapping"].items():
-                data[i] = data[i].map(lambda x, mp=mp: mp.get(int(x), np.nan) if pd.notna(x) else np.nan)
+                data[i] = data[i].map(
+                    lambda x, mp=mp: mp.get(int(x), np.nan) if pd.notna(x) else np.nan
+                )
                 maxs[i] = max(mp.values())
                 rec["rescored_items"].setdefault(i, []).append(dict(mp))
             state["data"] = data
@@ -1612,7 +1738,11 @@ class Rasch:
                     new = first[c]
                     items = step["groups"][new]
                     present = data[items].notna()
-                    keep = present.any(axis=1) if step.get("missing", "any") == "all" else present.all(axis=1)
+                    keep = (
+                        present.any(axis=1)
+                        if step.get("missing", "any") == "all"
+                        else present.all(axis=1)
+                    )
                     cols[new] = data[items].sum(axis=1, min_count=1).where(keep)
                     maxs[new] = int(sum(maxs[i] for i in items))
                 elif c not in used:
@@ -1620,7 +1750,9 @@ class Rasch:
             for i in used:
                 maxs.pop(i, None)
             state["data"] = pd.DataFrame(cols, index=data.index)
-            rec["combined_items"].update({k: list(v) for k, v in step["groups"].items()})
+            rec["combined_items"].update(
+                {k: list(v) for k, v in step["groups"].items()}
+            )
         elif kind == "resolve_dif":
             groups = step["groups"]
             labels = step["labels"]
@@ -1653,10 +1785,21 @@ class Rasch:
             kw["max_score"] = int(max(state["maxs"][c] for c in cols))
         if cls.__name__ == "MFRM":
             present = set(state["data"].index.get_level_values(0))
-            kw["drop_facet_elements"] = [r for r in state["init_drop"] if r in present] or None
+            kw["drop_facet_elements"] = [
+                r for r in state["init_drop"] if r in present
+            ] or None
         return kw
 
-    def _edit(self, step, new_object=False, name=None, cls=None, force_new=False, edits=None, init_drop=None):
+    def _edit(
+        self,
+        step,
+        new_object=False,
+        name=None,
+        cls=None,
+        force_new=False,
+        edits=None,
+        init_drop=None,
+    ):
         """Record step and rebuild: from original_data with the whole history (or, without it, from the current
         data); edits/init_drop replace the history (undo)."""
         self._ensure_original()
@@ -1680,14 +1823,39 @@ class Rasch:
             target.edits = hist
             target._init_drop_names = init_names
             if cls.__name__ == "MFRM":
-                target.dropped_facet_elements = list(dict.fromkeys(
-                    list(target.empty_facet_elements) + init_names + records["dropped_facet_elements_edits"]))
-                setattr(target, f"dropped_{target.facets}", target.dropped_facet_elements)
+                target.dropped_facet_elements = list(
+                    dict.fromkeys(
+                        list(target.empty_facet_elements)
+                        + init_names
+                        + records["dropped_facet_elements_edits"]
+                    )
+                )
+                setattr(
+                    target, f"dropped_{target.facets}", target.dropped_facet_elements
+                )
 
-        return self._rebuild(state["data"], self._state_kwargs(state, cls), new_object, name, step, carry, cls,
-                             force_new)
+        return self._rebuild(
+            state["data"],
+            self._state_kwargs(state, cls),
+            new_object,
+            name,
+            step,
+            carry,
+            cls,
+            force_new,
+        )
 
-    def _rebuild(self, data, kwargs, new_object, name, derivation, carry, cls=None, force_new=False):
+    def _rebuild(
+        self,
+        data,
+        kwargs,
+        new_object,
+        name,
+        derivation,
+        carry,
+        cls=None,
+        force_new=False,
+    ):
         """Rebuild the object (in place) or a child (new_object=True on a calibrated object, or force_new; stored
         in self.derived and returned) from data with the constructor settings kwargs; carry(target) sets the
         editing records afterwards."""
@@ -1717,17 +1885,23 @@ class Rasch:
             self.__dict__.clear()
         with warnings.catch_warnings():
             # persons dropped from the data stay in the exogenous table: not news
-            warnings.filterwarnings("ignore", message=r".*person\(s\) in the exogenous data are not present")
+            warnings.filterwarnings(
+                "ignore", message=r".*person\(s\) in the exogenous data are not present"
+            )
             target.__init__(data, keep_original_data=False, **kwargs)
         target.__dict__.update(keep)
         carry(target)
         if new_object:
             derived = self.__dict__.setdefault("derived", {})
             if name is None:
-                n = 1 + sum(1 for k in derived if str(k).startswith(derivation["method"] + "_"))
+                n = 1 + sum(
+                    1 for k in derived if str(k).startswith(derivation["method"] + "_")
+                )
                 name = f"{derivation['method']}_{n}"
             elif name in derived:
-                raise ValueError(f"self.derived already has an object named {name!r}; choose another name.")
+                raise ValueError(
+                    f"self.derived already has an object named {name!r}; choose another name."
+                )
             target.parent = self
             target.derived_name = name
             target.derivation = [dict(derivation)]
@@ -1759,17 +1933,34 @@ class Rasch:
         (facet element, person, item) for MFRM."""
         multi = isinstance(src.index, pd.MultiIndex)
         if isinstance(cells, pd.DataFrame):
-            mask = cells.reindex(index=src.index, columns=src.columns).fillna(False).astype(bool)
+            mask = (
+                cells.reindex(index=src.index, columns=src.columns)
+                .fillna(False)
+                .astype(bool)
+            )
             rows, cols = np.nonzero(mask.to_numpy())
-            out = [(*(src.index[r] if multi else (src.index[r],)), src.columns[c]) for r, c in zip(rows, cols)]
+            out = [
+                (*(src.index[r] if multi else (src.index[r],)), src.columns[c])
+                for r, c in zip(rows, cols)
+            ]
         else:
-            out = [tuple(cells)] if isinstance(cells, tuple) else [tuple(c) for c in cells]
+            out = (
+                [tuple(cells)]
+                if isinstance(cells, tuple)
+                else [tuple(c) for c in cells]
+            )
         width = 3 if multi else 2
         bad = [c for c in out if len(c) != width]
         if bad:
-            raise ValueError(f"{method}(): each cell is ({'facet element, ' if multi else ''}person, item); got {bad[:3]}.")
+            raise ValueError(
+                f"{method}(): each cell is ({'facet element, ' if multi else ''}person, item); got {bad[:3]}."
+            )
         rows = set(src.index)
-        missing = [c for c in out if ((c[0], c[1]) if multi else c[0]) not in rows or c[-1] not in src.columns]
+        missing = [
+            c
+            for c in out
+            if ((c[0], c[1]) if multi else c[0]) not in rows or c[-1] not in src.columns
+        ]
         if missing:
             raise ValueError(f"{method}(): cells not in the data: {missing[:5]}.")
         return out
@@ -1778,7 +1969,10 @@ class Rasch:
 
     def _name_sets(self):
         """{kind: set of current names} for the rename kinds: items, persons and (MFRM) facet elements."""
-        out = {"rename_items": set(self.responses.columns), "rename_persons": set(self.person_names)}
+        out = {
+            "rename_items": set(self.responses.columns),
+            "rename_persons": set(self.person_names),
+        }
         if hasattr(self, "facet_names"):
             out["rename_facet_elements"] = set(self.facet_names)
         return out
@@ -1808,14 +2002,30 @@ class Rasch:
             if name is None:
                 name = f"{step['method']}_{1 + sum(1 for k in derived if str(k).startswith(step['method'] + '_'))}"
             elif name in derived:
-                raise ValueError(f"self.derived already has an object named {name!r}; choose another name.")
-            held = {k: self.__dict__.pop(k) for k in ("derived", "parent", "_call_log", "derived_name", "derivation")
-                    if k in self.__dict__}
+                raise ValueError(
+                    f"self.derived already has an object named {name!r}; choose another name."
+                )
+            held = {
+                k: self.__dict__.pop(k)
+                for k in (
+                    "derived",
+                    "parent",
+                    "_call_log",
+                    "derived_name",
+                    "derivation",
+                )
+                if k in self.__dict__
+            }
             try:
                 target = copy.deepcopy(self)
             finally:
                 self.__dict__.update(held)
-            target.parent, target.derived_name, target.derivation, target.derived = self, name, [dict(step)], {}
+            target.parent, target.derived_name, target.derivation, target.derived = (
+                self,
+                name,
+                [dict(step)],
+                {},
+            )
             derived[name] = target
         else:
             target = self
@@ -1824,9 +2034,12 @@ class Rasch:
         for k, v in list(target.__dict__.items()):
             if k in _RENAME_EXCLUDE:
                 continue
-            target.__dict__[k] = _relabel(v, mapping, suffix_kind=kind == "rename_items", protect=protect)
+            target.__dict__[k] = _relabel(
+                v, mapping, suffix_kind=kind == "rename_items", protect=protect
+            )
         target.edits = list(getattr(self, "edits", [])) + [step]
         return target
+
     def rename_item(self, old, new, new_object=False, name=None):
         """
         Rename a single item, in place: every table and attribute, including the calibration and any results, uses
@@ -1840,25 +2053,41 @@ class Rasch:
         for the other edits). Returns the object renamed (self, or the new object).
         """
         if old not in self.responses.columns:
-            warnings.warn(f"Old item name {old!r} not found in data.", UserWarning, stacklevel=2)
+            warnings.warn(
+                f"Old item name {old!r} not found in data.", UserWarning, stacklevel=2
+            )
             return
         if not isinstance(new, str):
             warnings.warn("Item names must be strings.", UserWarning, stacklevel=2)
             return
         if old == new:
-            warnings.warn("New item name is the same as the old item name.", UserWarning, stacklevel=2)
+            warnings.warn(
+                "New item name is the same as the old item name.",
+                UserWarning,
+                stacklevel=2,
+            )
             return
         if new in self.responses.columns:
-            warnings.warn("New item name is a duplicate of an existing item name.", UserWarning, stacklevel=2)
+            warnings.warn(
+                "New item name is a duplicate of an existing item name.",
+                UserWarning,
+                stacklevel=2,
+            )
             return
-        return self._rename(dict(method="rename_item", kind="rename_items", mapping={old: new}), new_object, name)
+        return self._rename(
+            dict(method="rename_item", kind="rename_items", mapping={old: new}),
+            new_object,
+            name,
+        )
 
     def rename_items_all(self, new_names, new_object=False, name=None):
         """
         Rename all items at once (new names in column order), in place, as rename_item().
         """
         if len(new_names) != len(set(new_names)):
-            warnings.warn("List of new item names contains duplicates.", UserWarning, stacklevel=2)
+            warnings.warn(
+                "List of new item names contains duplicates.", UserWarning, stacklevel=2
+            )
         elif len(new_names) != self.no_of_items:
             warnings.warn(
                 f"Incorrect number of item names: {len(new_names)} provided, {self.no_of_items} items in data.",
@@ -1866,33 +2095,58 @@ class Rasch:
                 stacklevel=2,
             )
         else:
-            return self._rename(dict(method="rename_items_all", kind="rename_items",
-                                     mapping=dict(zip(self.responses.columns, new_names))), new_object, name)
+            return self._rename(
+                dict(
+                    method="rename_items_all",
+                    kind="rename_items",
+                    mapping=dict(zip(self.responses.columns, new_names)),
+                ),
+                new_object,
+                name,
+            )
 
     def rename_person(self, old, new, new_object=False, name=None):
         """
         Rename a single person (in the responses, the exogenous data and every result), in place, as rename_item().
         """
         if old not in set(self.person_names):
-            warnings.warn(f"Old person name {old!r} not found in data.", UserWarning, stacklevel=2)
+            warnings.warn(
+                f"Old person name {old!r} not found in data.", UserWarning, stacklevel=2
+            )
             return
         if not isinstance(new, str):
             warnings.warn("Person names must be strings.", UserWarning, stacklevel=2)
             return
         if old == new:
-            warnings.warn("New person name is the same as the old person name.", UserWarning, stacklevel=2)
+            warnings.warn(
+                "New person name is the same as the old person name.",
+                UserWarning,
+                stacklevel=2,
+            )
             return
         if new in set(self.person_names):
-            warnings.warn("New person name is a duplicate of an existing person name.", UserWarning, stacklevel=2)
+            warnings.warn(
+                "New person name is a duplicate of an existing person name.",
+                UserWarning,
+                stacklevel=2,
+            )
             return
-        return self._rename(dict(method="rename_person", kind="rename_persons", mapping={old: new}), new_object, name)
+        return self._rename(
+            dict(method="rename_person", kind="rename_persons", mapping={old: new}),
+            new_object,
+            name,
+        )
 
     def rename_persons_all(self, new_names, new_object=False, name=None):
         """
         Rename all persons at once (new names in the order of self.person_names), in place, as rename_item().
         """
         if len(new_names) != len(set(new_names)):
-            warnings.warn("List of new person names contains duplicates.", UserWarning, stacklevel=2)
+            warnings.warn(
+                "List of new person names contains duplicates.",
+                UserWarning,
+                stacklevel=2,
+            )
         elif len(new_names) != self.no_of_persons:
             warnings.warn(
                 f"Incorrect number of person names: {len(new_names)} provided, {self.no_of_persons} persons in data.",
@@ -1902,8 +2156,15 @@ class Rasch:
         elif not all(isinstance(name, str) for name in new_names):
             warnings.warn("Person names must be strings.", UserWarning, stacklevel=2)
         else:
-            return self._rename(dict(method="rename_persons_all", kind="rename_persons",
-                                     mapping=dict(zip(self.person_names, new_names))), new_object, name)
+            return self._rename(
+                dict(
+                    method="rename_persons_all",
+                    kind="rename_persons",
+                    mapping=dict(zip(self.person_names, new_names)),
+                ),
+                new_object,
+                name,
+            )
 
     # ------------------------------------------------------------------------------ dropping and deleting
     def drop_items(self, items, new_object=False, name=None):
@@ -1945,8 +2206,12 @@ class Rasch:
         Returns the object edited (self, or the new object).
         """
         src = self._edit_source()
-        persons = self._resolve_names(persons, self._person_level(src.index), "persons", "drop_persons")
-        return self._edit(dict(method="drop_persons", persons=persons), new_object, name)
+        persons = self._resolve_names(
+            persons, self._person_level(src.index), "persons", "drop_persons"
+        )
+        return self._edit(
+            dict(method="drop_persons", persons=persons), new_object, name
+        )
 
     def delete_responses(self, cells, new_object=False, name=None):
         """
@@ -1967,7 +2232,9 @@ class Rasch:
         """
         src = self._edit_source()
         cells = self._resolve_cells(cells, src, "delete_responses")
-        return self._edit(dict(method="delete_responses", cells=cells), new_object, name)
+        return self._edit(
+            dict(method="delete_responses", cells=cells), new_object, name
+        )
 
     # ------------------------------------------------------------------------------ scoring
     def reverse_score(self, items, new_object=False, name=None):
@@ -1994,7 +2261,9 @@ class Rasch:
         names = self._as_list(groups)
         unknown = [g for g in names if g not in sg]
         if unknown:
-            raise ValueError(f"no scale group named {unknown} (scale groups are known after calibrate(scale_groups=...)).")
+            raise ValueError(
+                f"no scale group named {unknown} (scale groups are known after calibrate(scale_groups=...))."
+            )
         return [i for g in names for i in sg[g]]
 
     def _check_rescoring(self, maps, method):
@@ -2006,25 +2275,40 @@ class Rasch:
         for i, mp in maps.items():
             observed = set(int(x) for x in pd.unique(src[i].dropna()))
             keys = sorted(mp)
-            if not all(isinstance(k, (int, np.integer)) and isinstance(v, (int, np.integer)) for k, v in mp.items()):
-                raise ValueError(f"{method}(): mapping for {i!r} must map integer scores to integer scores.")
+            if not all(
+                isinstance(k, (int, np.integer)) and isinstance(v, (int, np.integer))
+                for k, v in mp.items()
+            ):
+                raise ValueError(
+                    f"{method}(): mapping for {i!r} must map integer scores to integer scores."
+                )
             possible = set(range(maxs[i] + 1)) | observed
             low = min(observed) if observed else 0
-            needed = {k for k in possible if k >= low}   # scores below the lowest observed may be left out (data scored 1-4)
+            needed = {
+                k for k in possible if k >= low
+            }  # scores below the lowest observed may be left out (data scored 1-4)
             if needed - set(keys):
-                raise ValueError(f"{method}(): mapping for {i!r} (maximum score {maxs[i]}) leaves scores unmapped: "
-                                 f"{sorted(needed - set(keys))}.")
+                raise ValueError(
+                    f"{method}(): mapping for {i!r} (maximum score {maxs[i]}) leaves scores unmapped: "
+                    f"{sorted(needed - set(keys))}."
+                )
             if set(keys) - possible:
-                raise ValueError(f"{method}(): mapping for {i!r} maps scores above its maximum score {maxs[i]}: "
-                                 f"{sorted(set(keys) - possible)}. Items with different maximum scores need their "
-                                 "own mappings ({item: {old: new}}).")
+                raise ValueError(
+                    f"{method}(): mapping for {i!r} maps scores above its maximum score {maxs[i]}: "
+                    f"{sorted(set(keys) - possible)}. Items with different maximum scores need their "
+                    "own mappings ({item: {old: new}})."
+                )
             vals = [mp[k] for k in keys]
             if any(b < a for a, b in zip(vals, vals[1:])):
-                raise ValueError(f"{method}(): mapping for {i!r} must keep the order of the scores (use "
-                                 "reverse_score() to reverse an item).")
+                raise ValueError(
+                    f"{method}(): mapping for {i!r} must keep the order of the scores (use "
+                    "reverse_score() to reverse an item)."
+                )
             if set(vals) != set(range(max(vals) + 1)):
-                raise ValueError(f"{method}(): new scores for {i!r} must run 0, 1, 2, ... with no gaps; got "
-                                 f"{sorted(set(vals))}.")
+                raise ValueError(
+                    f"{method}(): new scores for {i!r} must run 0, 1, 2, ... with no gaps; got "
+                    f"{sorted(set(vals))}."
+                )
         all_items = list(src.columns)
         if getattr(self, "model", None) in ("RSM", "MFRM"):
             first = next(iter(maps.values()))
@@ -2035,7 +2319,9 @@ class Rasch:
                     "scales)."
                 )
 
-    def rescore(self, items=None, mapping=None, groups=None, new_object=False, name=None):
+    def rescore(
+        self, items=None, mapping=None, groups=None, new_object=False, name=None
+    ):
         """
         Rescore items: mapping {old score: new score} for every listed item, or {item: {old: new}}. A mapping must
         cover every score from the item's lowest observed score to its maximum score (and none above it), keep their
@@ -2057,9 +2343,13 @@ class Rasch:
         Returns the object edited (self, or the new object).
         """
         if mapping is None:
-            raise ValueError("rescore(): give mapping={old score: new score} (or {item: {old: new}}).")
+            raise ValueError(
+                "rescore(): give mapping={old score: new score} (or {item: {old: new}})."
+            )
         src = self._edit_source()
-        if all(isinstance(k, str) for k in mapping) and all(isinstance(v, dict) for v in mapping.values()):
+        if all(isinstance(k, str) for k in mapping) and all(
+            isinstance(v, dict) for v in mapping.values()
+        ):
             maps = {i: dict(mp) for i, mp in mapping.items()}
         else:
             targets = self._scale_group_items(groups) if groups is not None else []
@@ -2067,13 +2357,18 @@ class Rasch:
                 targets += self._resolve_names(items, src.columns, "items", "rescore")
             if not targets:
                 targets = list(src.columns)
-            maps = {i: {int(k): int(v) for k, v in mapping.items()} for i in dict.fromkeys(targets)}
+            maps = {
+                i: {int(k): int(v) for k, v in mapping.items()}
+                for i in dict.fromkeys(targets)
+            }
         self._resolve_names(list(maps), src.columns, "items", "rescore")
         maps = {i: {int(k): int(v) for k, v in mp.items()} for i, mp in maps.items()}
         self._check_rescoring(maps, "rescore")
         return self._edit(dict(method="rescore", mapping=maps), new_object, name)
 
-    def collapse_categories(self, items=None, categories=None, groups=None, new_object=False, name=None):
+    def collapse_categories(
+        self, items=None, categories=None, groups=None, new_object=False, name=None
+    ):
         """
         Merge adjacent score categories: categories a tuple of adjacent scores, e.g. (1, 2), or a list of such tuples;
         each tuple becomes its lowest score and the scores above are renumbered. items= and groups= select the items as
@@ -2091,15 +2386,25 @@ class Rasch:
         Returns the object edited (self, or the new object).
         """
         if categories is None:
-            raise ValueError("collapse_categories(): give categories, e.g. (1, 2) or [(0, 1), (3, 4)].")
-        merges = [tuple(categories)] if isinstance(categories, tuple) else [tuple(c) for c in categories]
+            raise ValueError(
+                "collapse_categories(): give categories, e.g. (1, 2) or [(0, 1), (3, 4)]."
+            )
+        merges = (
+            [tuple(categories)]
+            if isinstance(categories, tuple)
+            else [tuple(c) for c in categories]
+        )
         for t in merges:
             if len(t) < 2 or list(t) != list(range(t[0], t[0] + len(t))):
-                raise ValueError(f"collapse_categories(): {t} is not a run of adjacent scores.")
+                raise ValueError(
+                    f"collapse_categories(): {t} is not a run of adjacent scores."
+                )
         src = self._edit_source()
         targets = self._scale_group_items(groups) if groups is not None else []
         if items is not None:
-            targets += self._resolve_names(items, src.columns, "items", "collapse_categories")
+            targets += self._resolve_names(
+                items, src.columns, "items", "collapse_categories"
+            )
         if not targets:
             targets = list(src.columns)
         maxs = self._max_dict()
@@ -2107,7 +2412,9 @@ class Rasch:
         for i in dict.fromkeys(targets):
             top = maxs[i]
             if any(c > top for t in merges for c in t):
-                raise ValueError(f"collapse_categories(): {i!r} has maximum score {top}.")
+                raise ValueError(
+                    f"collapse_categories(): {i!r} has maximum score {top}."
+                )
             merged = {c: t[0] for t in merges for c in t}
             mp, new = {}, -1
             for k in range(top + 1):
@@ -2118,8 +2425,16 @@ class Rasch:
                     mp[k] = new
             maps[i] = mp
         self._check_rescoring(maps, "collapse_categories")
-        return self._edit(dict(method="collapse_categories", kind="rescore", categories=merges, mapping=maps),
-                          new_object, name)
+        return self._edit(
+            dict(
+                method="collapse_categories",
+                kind="rescore",
+                categories=merges,
+                mapping=maps,
+            ),
+            new_object,
+            name,
+        )
 
     def combine_items(self, groups, new_object=False, name=None, missing="any"):
         """
@@ -2142,10 +2457,14 @@ class Rasch:
         Returns the object edited (self, or the new object).
         """
         if getattr(self, "model", None) == "MFRM":
-            raise ValueError("combine_items() is not available for MFRM (its rating scale needs one maximum score).")
+            raise ValueError(
+                "combine_items() is not available for MFRM (its rating scale needs one maximum score)."
+            )
         src = self._edit_source()
         if not isinstance(groups, dict) or not groups:
-            raise ValueError("combine_items(): groups must be a dict {new item name: [items]}.")
+            raise ValueError(
+                "combine_items(): groups must be a dict {new item name: [items]}."
+            )
         if missing not in ("any", "all"):
             raise ValueError("combine_items(): missing must be 'any' or 'all'.")
         seen = []
@@ -2158,7 +2477,9 @@ class Rasch:
             raise ValueError("combine_items(): an item is in more than one group.")
         clash = [n for n in groups if n in src.columns and n not in seen]
         if clash:
-            raise ValueError(f"combine_items(): new names already used by other items: {clash}.")
+            raise ValueError(
+                f"combine_items(): new names already used by other items: {clash}."
+            )
         groups = {new: list(self._as_list(items)) for new, items in groups.items()}
         from raschpy.pcm import PCM
 
@@ -2169,7 +2490,15 @@ class Rasch:
         return self._edit(step, new_object, name, cls=PCM, force_new=force)
 
     # ------------------------------------------------------------------------------ DIF resolution, covariates
-    def resolve_dif(self, items, covariate, new_object=False, name=None, missing_label="missing", min_responses=100):
+    def resolve_dif(
+        self,
+        items,
+        covariate,
+        new_object=False,
+        name=None,
+        missing_label="missing",
+        min_responses=100,
+    ):
         """
         Resolve DIF by splitting items into one copy per group of a covariate in the exogenous data: the copy "Item_3
         [Female]" holds the responses of persons in the group Female to Item_3 and is missing for everyone else (PCM:
@@ -2194,10 +2523,14 @@ class Rasch:
         """
         ex = self._init_kwargs.get("exogenous")
         if ex is None:
-            raise ValueError("resolve_dif() needs exogenous data: pass exogenous= to the constructor or use "
-                             "set_exogenous().")
+            raise ValueError(
+                "resolve_dif() needs exogenous data: pass exogenous= to the constructor or use "
+                "set_exogenous()."
+            )
         if covariate not in ex.columns:
-            raise ValueError(f"resolve_dif(): {covariate!r} is not a column of the exogenous data.")
+            raise ValueError(
+                f"resolve_dif(): {covariate!r} is not a column of the exogenous data."
+            )
         src = self._edit_source()
         items = self._resolve_names(items, src.columns, "items", "resolve_dif")
         persons = pd.Index(self._person_level(src.index)).unique()
@@ -2209,14 +2542,22 @@ class Rasch:
                     f"resolve_dif(): {covariate!r} already has a value {missing_label!r}, the label for persons "
                     "with no value; pass another missing_label."
                 )
-        labels = [str(lv) for lv in levels] + ([missing_label] if values.isna().any() else [])
+        labels = [str(lv) for lv in levels] + (
+            [missing_label] if values.isna().any() else []
+        )
         if len(labels) < 2:
-            raise ValueError(f"resolve_dif(): {covariate!r} has fewer than two groups among these persons.")
-        groups = values.astype(object).map(lambda v: missing_label if pd.isna(v) else str(v))
+            raise ValueError(
+                f"resolve_dif(): {covariate!r} has fewer than two groups among these persons."
+            )
+        groups = values.astype(object).map(
+            lambda v: missing_label if pd.isna(v) else str(v)
+        )
         names = [f"{c} [{lab}]" for c in items for lab in labels]
         clash = [n for n in names if n in src.columns]
         if clash:
-            raise ValueError(f"resolve_dif(): copy names already used by items: {clash}.")
+            raise ValueError(
+                f"resolve_dif(): copy names already used by items: {clash}."
+            )
         g = pd.Series(self._person_level(src.index), index=src.index).map(groups)
         thin = []
         for c in items:
@@ -2232,8 +2573,17 @@ class Rasch:
                 UserWarning,
                 stacklevel=2,
             )
-        return self._edit(dict(method="resolve_dif", items=items, covariate=covariate, labels=labels,
-                               groups=groups), new_object, name)
+        return self._edit(
+            dict(
+                method="resolve_dif",
+                items=items,
+                covariate=covariate,
+                labels=labels,
+                groups=groups,
+            ),
+            new_object,
+            name,
+        )
 
     def set_exogenous(self, exogenous, replace=False):
         """
@@ -2243,7 +2593,9 @@ class Rasch:
         self.edits.
         """
         if not isinstance(exogenous, pd.DataFrame):
-            raise ValueError("set_exogenous(): exogenous must be a pandas DataFrame indexed by person.")
+            raise ValueError(
+                "set_exogenous(): exogenous must be a pandas DataFrame indexed by person."
+            )
         self._ensure_original()
         cur = self._init_kwargs.get("exogenous")
         if replace or cur is None:
@@ -2265,7 +2617,9 @@ class Rasch:
                 UserWarning,
                 stacklevel=2,
             )
-        self.edits = list(getattr(self, "edits", [])) + [dict(method="set_exogenous", table=table)]
+        self.edits = list(getattr(self, "edits", [])) + [
+            dict(method="set_exogenous", table=table)
+        ]
 
     # ------------------------------------------------------------------------------ undo
     def undo_edits(self, edits=1, new_object=False, name=None):
@@ -2293,27 +2647,50 @@ class Rasch:
             keep = hist[: len(hist) - int(edits)]
         else:
             pos = set(self._as_list(edits))
-            bad = [p for p in pos if not (isinstance(p, (int, np.integer)) and 0 <= p < len(hist))]
+            bad = [
+                p
+                for p in pos
+                if not (isinstance(p, (int, np.integer)) and 0 <= p < len(hist))
+            ]
             if bad:
                 raise ValueError(f"undo_edits(): positions not in self.edits: {bad}.")
             keep = [e for i, e in enumerate(hist) if i not in pos]
-        undone = hist[len(keep):]
-        if (not new_object and hist[: len(keep)] == keep and undone
-                and all(e.get("kind") in ("rename_items", "rename_persons", "rename_facet_elements") for e in undone)):
+        undone = hist[len(keep) :]
+        if (
+            not new_object
+            and hist[: len(keep)] == keep
+            and undone
+            and all(
+                e.get("kind")
+                in ("rename_items", "rename_persons", "rename_facet_elements")
+                for e in undone
+            )
+        ):
             # the last edits are renames: undone in place, with the inverse mappings, so the results are kept
             for e in reversed(undone):
                 inverse = {v: k for k, v in e["mapping"].items()}
                 for k, v in list(self.__dict__.items()):
                     if k not in _RENAME_EXCLUDE:
-                        self.__dict__[k] = _relabel(v, inverse, suffix_kind=e["kind"] == "rename_items",
-                                                    protect=frozenset(self._name_sets()[e["kind"]]) - set(inverse))
+                        self.__dict__[k] = _relabel(
+                            v,
+                            inverse,
+                            suffix_kind=e["kind"] == "rename_items",
+                            protect=frozenset(self._name_sets()[e["kind"]])
+                            - set(inverse),
+                        )
             self.edits = list(keep)
             if "derivation" in self.__dict__:
-                self.derivation = list(self.derivation) + [dict(method="undo_edits", undone=edits)]
+                self.derivation = list(self.derivation) + [
+                    dict(method="undo_edits", undone=edits)
+                ]
             return self
-        return self._edit(dict(method="undo_edits", undone=edits), new_object, name, edits=keep)
+        return self._edit(
+            dict(method="undo_edits", undone=edits), new_object, name, edits=keep
+        )
 
-    def _undo_from(self, kind_key, names, method, new_object, name, what, init_drop_ok=False):
+    def _undo_from(
+        self, kind_key, names, method, new_object, name, what, init_drop_ok=False
+    ):
         hist = list(getattr(self, "edits", []))
         names = list(names)
         found = set()
@@ -2333,8 +2710,13 @@ class Rasch:
         not_found = [n for n in names if n not in found]
         if not_found:
             raise ValueError(f"{method}(): {what} not removed by an edit: {not_found}.")
-        return self._edit(dict(method=method, **{kind_key[1]: names}), new_object, name, edits=keep,
-                          init_drop=init_drop)
+        return self._edit(
+            dict(method=method, **{kind_key[1]: names}),
+            new_object,
+            name,
+            edits=keep,
+            init_drop=init_drop,
+        )
 
     def undo_drop_items(self, items, new_object=False, name=None):
         """
@@ -2351,8 +2733,14 @@ class Rasch:
 
         Returns the object edited (self, or the new object).
         """
-        return self._undo_from(("drop_items", "items"), self._as_list(items), "undo_drop_items", new_object, name,
-                               "items")
+        return self._undo_from(
+            ("drop_items", "items"),
+            self._as_list(items),
+            "undo_drop_items",
+            new_object,
+            name,
+            "items",
+        )
 
     def undo_drop_persons(self, persons, new_object=False, name=None):
         """
@@ -2369,8 +2757,14 @@ class Rasch:
 
         Returns the object edited (self, or the new object).
         """
-        return self._undo_from(("drop_persons", "persons"), self._as_list(persons), "undo_drop_persons", new_object,
-                               name, "persons")
+        return self._undo_from(
+            ("drop_persons", "persons"),
+            self._as_list(persons),
+            "undo_drop_persons",
+            new_object,
+            name,
+            "persons",
+        )
 
     def undo_delete_responses(self, cells, new_object=False, name=None):
         """
@@ -2391,10 +2785,21 @@ class Rasch:
         if isinstance(cells, pd.DataFrame):
             multi = isinstance(cells.index, pd.MultiIndex)
             rows, cols = np.nonzero(cells.fillna(False).astype(bool).to_numpy())
-            cells = [(*(cells.index[r] if multi else (cells.index[r],)), cells.columns[c]) for r, c in zip(rows, cols)]
-        cells = [tuple(cells)] if isinstance(cells, tuple) else [tuple(c) for c in cells]
-        return self._undo_from(("delete_responses", "cells"), cells, "undo_delete_responses", new_object, name,
-                               "cells")
+            cells = [
+                (*(cells.index[r] if multi else (cells.index[r],)), cells.columns[c])
+                for r, c in zip(rows, cols)
+            ]
+        cells = (
+            [tuple(cells)] if isinstance(cells, tuple) else [tuple(c) for c in cells]
+        )
+        return self._undo_from(
+            ("delete_responses", "cells"),
+            cells,
+            "undo_delete_responses",
+            new_object,
+            name,
+            "cells",
+        )
 
     # ------------------------------------------------------------------
     # Local item dependence within item sets: superitem analysis
@@ -2406,7 +2811,7 @@ class Rasch:
             return {i: np.array([float(v)]) for i, v in self.items.items()}
         if self.model == "RSM":
             tau = np.asarray(self.thresholds, float)
-            tau = tau[-int(self.max_score):]
+            tau = tau[-int(self.max_score) :]
             return {i: float(v) + tau for i, v in self.items.items()}
         if self.model == "PCM":
             t = self.thresholds_uncentred
@@ -2428,25 +2833,37 @@ class Rasch:
             out = np.full(n, -np.inf)
             for k, la in enumerate(log_a):
                 seg = log_s + la
-                cur = out[k: k + len(log_s)]
+                cur = out[k : k + len(log_s)]
                 m = np.maximum(cur, seg)
                 with np.errstate(invalid="ignore"):
-                    out[k: k + len(log_s)] = np.where(
-                        np.isneginf(m), -np.inf, m + np.log(np.exp(cur - m) + np.exp(seg - m)))
+                    out[k : k + len(log_s)] = np.where(
+                        np.isneginf(m),
+                        -np.inf,
+                        m + np.log(np.exp(cur - m) + np.exp(seg - m)),
+                    )
             log_s = out
         return log_s[:-1] - log_s[1:]
 
     def _superitem_groups(self, groups):
         """groups as a dict {set name: [items]} or a Series item -> set name (NaN: in no set) -> dict, checked."""
         if isinstance(groups, pd.Series):
-            groups = {str(g): list(groups.index[groups == g]) for g in pd.unique(groups.dropna())}
+            groups = {
+                str(g): list(groups.index[groups == g])
+                for g in pd.unique(groups.dropna())
+            }
         if not isinstance(groups, dict) or not groups:
-            raise ValueError("superitem_test(): groups must be a dict {set name: [items]} or a Series item -> set name.")
+            raise ValueError(
+                "superitem_test(): groups must be a dict {set name: [items]} or a Series item -> set name."
+            )
         out, seen = {}, []
         for name, items in groups.items():
-            items = self._resolve_names(items, self.responses.columns, "items", "superitem_test")
+            items = self._resolve_names(
+                items, self.responses.columns, "items", "superitem_test"
+            )
             if len(items) < 2:
-                raise ValueError(f"superitem_test(): set {name!r} needs at least two items.")
+                raise ValueError(
+                    f"superitem_test(): set {name!r} needs at least two items."
+                )
             out[name] = items
             seen += items
         if len(seen) != len(set(seen)):
@@ -2469,12 +2886,21 @@ class Rasch:
         calibrate settings of this model that PCM takes."""
         from raschpy.pcm import PCM
 
-        state = dict(data=data, maxs=dict(maxs), exog=None, init_drop=[], records={k: t() for k, t in
-                                                                               self._EDIT_RECORDS.items()})
+        state = dict(
+            data=data,
+            maxs=dict(maxs),
+            exog=None,
+            init_drop=[],
+            records={k: t() for k, t in self._EDIT_RECORDS.items()},
+        )
         self._apply_step(state, dict(method="combine_items", groups=groups))
-        ctor = dict(extreme_persons=self._init_kwargs.get("extreme_persons", True),
-                    no_of_classes=self._init_kwargs.get("no_of_classes", 5), validate=False, exogenous=None,
-                    max_score_vector=[int(state["maxs"][c]) for c in state["data"].columns])
+        ctor = dict(
+            extreme_persons=self._init_kwargs.get("extreme_persons", True),
+            no_of_classes=self._init_kwargs.get("no_of_classes", 5),
+            validate=False,
+            exogenous=None,
+            max_score_vector=[int(state["maxs"][c]) for c in state["data"].columns],
+        )
         child = PCM.__new__(PCM)
         child.__init__(state["data"], keep_original_data=False, **ctor)
         params = inspect.signature(PCM.calibrate).parameters
@@ -2492,14 +2918,32 @@ class Rasch:
         out = {}
         for name, items in groups.items():
             theo = self._superitem_thresholds([thr[i] for i in items])
-            est = est_all.loc[name].to_numpy(float)[: len(theo)] if name in est_all.index else np.full(len(theo), np.nan)
+            est = (
+                est_all.loc[name].to_numpy(float)[: len(theo)]
+                if name in est_all.index
+                else np.full(len(theo), np.nan)
+            )
             # compare only the thresholds between categories observed in the summed data: a threshold next to an
             # unused category is not estimated by the data
-            used = np.unique(child.responses[name].dropna().astype(int)) if name in child.responses else np.zeros(0)
+            used = (
+                np.unique(child.responses[name].dropna().astype(int))
+                if name in child.responses
+                else np.zeros(0)
+            )
             k = np.arange(1, len(theo) + 1)
-            keep = (k > (used.min() if len(used) else 1e9)) & (k <= (used.max() if len(used) else -1)) & np.isfinite(est)
+            keep = (
+                (k > (used.min() if len(used) else 1e9))
+                & (k <= (used.max() if len(used) else -1))
+                & np.isfinite(est)
+            )
             if keep.sum() < 2:
-                out[name] = (np.full(len(theo), np.nan), np.full(len(theo), np.nan), np.nan, np.nan, int(keep.sum()))
+                out[name] = (
+                    np.full(len(theo), np.nan),
+                    np.full(len(theo), np.nan),
+                    np.nan,
+                    np.nan,
+                    int(keep.sum()),
+                )
                 continue
             t, e = theo[keep] - theo[keep].mean(), est[keep] - est[keep].mean()
             ratio = float((e.max() - e.min()) / (t.max() - t.min()))
@@ -2513,13 +2957,18 @@ class Rasch:
         """Standard errors of each set's slope and range ratio, valid under dependence: the parent fit and the
         superitem fit taken as one stacked estimator, each person's first-order influence on both sets of
         thresholds (_threshold_influence) carried through the convolution and the statistic (delta method,
-        derivatives by central differences), and the squared per-person totals summed (the sandwich)."""
+        derivatives by central differences), and the squared per-person totals summed (the sandwich).
+        """
         names_p = list(self.item_names)
-        Phi_p, _ = self._threshold_influence(np.array(self.responses.loc[:, names_p], float), names_p)
+        Phi_p, _ = self._threshold_influence(
+            np.array(self.responses.loc[:, names_p], float), names_p
+        )
         thr_p = self._cml_threshold_list(names_p)
         off_p = np.concatenate([[0], np.cumsum([len(t) for t in thr_p])]).astype(int)
         names_c = list(child.item_names)
-        Phi_c, _ = child._threshold_influence(np.array(child.responses.loc[:, names_c], float), names_c)
+        Phi_c, _ = child._threshold_influence(
+            np.array(child.responses.loc[:, names_c], float), names_c
+        )
         thr_c = child._cml_threshold_list(names_c)
         off_c = np.concatenate([[0], np.cumsum([len(t) for t in thr_c])]).astype(int)
         idx_p, idx_c = pd.Index(self.responses.index), pd.Index(child.responses.index)
@@ -2543,29 +2992,42 @@ class Rasch:
                 theo = self._superitem_thresholds(parts)[keep]
                 est = evec[keep]
                 t, e = theo - theo.mean(), est - est.mean()
-                return np.array([(e.max() - e.min()) / (t.max() - t.min()), (e @ t) / (t @ t)])
+                return np.array(
+                    [(e.max() - e.min()) / (t.max() - t.min()), (e @ t) / (t @ t)]
+                )
 
             h = 1e-5
             gt = np.zeros((2, len(t0)))
             for a in range(len(t0)):
-                d = np.zeros(len(t0)); d[a] = h
+                d = np.zeros(len(t0))
+                d[a] = h
                 gt[:, a] = (stats(t0 + d, e0) - stats(t0 - d, e0)) / (2 * h)
             ge = np.zeros((2, len(e0)))
             for a in np.nonzero(keep)[0]:
-                d = np.zeros(len(e0)); d[a] = h
+                d = np.zeros(len(e0))
+                d[a] = h
                 ge[:, a] = (stats(t0, e0 + d) - stats(t0, e0 - d)) / (2 * h)
             infl_p = pd.DataFrame(Phi_p[:, cols_p] @ gt.T, index=idx_p)
             ec = np.nan_to_num(Phi_c[:, cols_c][:, : len(e0)])
             infl_c = pd.DataFrame(ec @ ge.T, index=idx_c)
             total = infl_p.add(infl_c, fill_value=0.0).to_numpy()
             total = total - total.mean(0)
-            se = np.sqrt((total ** 2).sum(0))
+            se = np.sqrt((total**2).sum(0))
             out[name] = (float(se[0]), float(se[1]))
         return out
 
     @_progress.with_progress
-    def superitem_test(self, groups, no_of_samples=500, alternative="less", correction="bh",
-                       alpha=0.05, interval=0.95, seed=None, progress=None):
+    def superitem_test(
+        self,
+        groups,
+        no_of_samples=500,
+        alternative="less",
+        correction="bh",
+        alpha=0.05,
+        interval=0.95,
+        seed=None,
+        progress=None,
+    ):
         """
         Local item dependence (LID) within item sets defined in advance (e.g. items sharing a stimulus), measured
         against the Rasch model itself. Under local independence the sum of a set's item scores is exactly a
@@ -2617,17 +3079,25 @@ class Rasch:
         theta = self.persons.reindex(resp.index).to_numpy(float)
         thr = self._uncentred_item_thresholds()
         mask = resp.notna().to_numpy()
-        for _ in _progress.track(range(int(no_of_samples)), "Superitem bootstrap", unit="samples"):
+        for _ in _progress.track(
+            range(int(no_of_samples)), "Superitem bootstrap", unit="samples"
+        ):
             try:
                 sim = np.full(resp.shape, np.nan)
                 for j, item in enumerate(resp.columns):
                     dj = thr[item]
-                    lp = np.c_[np.zeros(len(theta)), np.cumsum(theta[:, None] - dj[None, :], 1)]
+                    lp = np.c_[
+                        np.zeros(len(theta)), np.cumsum(theta[:, None] - dj[None, :], 1)
+                    ]
                     p = np.exp(lp - lp.max(1, keepdims=True))
                     p /= p.sum(1, keepdims=True)
                     sim[:, j] = (p.cumsum(1) > rng.random((len(theta), 1))).argmax(1)
                 sim[~mask] = np.nan
-                d = pd.DataFrame(sim, index=[f"s{j}" for j in range(len(theta))], columns=resp.columns)
+                d = pd.DataFrame(
+                    sim,
+                    index=[f"s{j}" for j in range(len(theta))],
+                    columns=resp.columns,
+                )
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
                     par = self._superitem_fit_parent(d, kw)
@@ -2637,7 +3107,9 @@ class Rasch:
                     draws[name].append((st[name][2], st[name][3]))
             except Exception:
                 failed += 1
-        ses = self._superitem_sandwich(child, groups, obs) if interval is not None else {}
+        ses = (
+            self._superitem_sandwich(child, groups, obs) if interval is not None else {}
+        )
         zq = float(norm.ppf(0.5 + interval / 2)) if interval is not None else None
         rows, thr_rows = {}, {}
         B = no_of_samples - failed
@@ -2645,14 +3117,25 @@ class Rasch:
             t, e, ratio, slope, n_thr = obs[name]
             dr = np.array(draws[name], float).reshape(-1, 2)
             dr = dr[np.isfinite(dr).all(1)]
-            row = {"Items": ", ".join(map(str, items)), "Max score": int(sum(maxs[i] for i in items)),
-                   "Thresholds compared": n_thr, "Range ratio": ratio, "Slope": slope}
+            row = {
+                "Items": ", ".join(map(str, items)),
+                "Max score": int(sum(maxs[i] for i in items)),
+                "Thresholds compared": n_thr,
+                "Range ratio": ratio,
+                "Slope": slope,
+            }
             if interval is not None:
-                lab_lo, lab_hi = f"{round((1 - interval) * 50, 1)}%", f"{round((1 + interval) * 50, 1)}%"
+                lab_lo, lab_hi = (
+                    f"{round((1 - interval) * 50, 1)}%",
+                    f"{round((1 + interval) * 50, 1)}%",
+                )
                 for col, k, v in (("Range ratio", 0, ratio), ("Slope", 1, slope)):
                     se = ses[name][k]
                     row[f"{col} SE"] = se
-                    row[f"{col} {lab_lo}"], row[f"{col} {lab_hi}"] = v - zq * se, v + zq * se
+                    row[f"{col} {lab_lo}"], row[f"{col} {lab_hi}"] = (
+                        v - zq * se,
+                        v + zq * se,
+                    )
             for col, k, v in (("Range ratio", 0, ratio), ("Slope", 1, slope)):
                 x = dr[:, k]
                 ge, le = int((x <= v).sum()), int((x >= v).sum())
@@ -2660,12 +3143,19 @@ class Rasch:
                     row[f"p ({col.lower()})"] = np.nan
                     continue
                 p_less, p_greater = (ge + 1) / (len(x) + 1), (le + 1) / (len(x) + 1)
-                p = {"less": p_less, "greater": p_greater, "two-sided": min(1.0, 2 * min(p_less, p_greater))}[alternative]
+                p = {
+                    "less": p_less,
+                    "greater": p_greater,
+                    "two-sided": min(1.0, 2 * min(p_less, p_greater)),
+                }[alternative]
                 row[f"p ({col.lower()})"] = p
             rows[name] = row
             for k, (tk, ek) in enumerate(zip(t, e), 1):
                 if np.isfinite(tk):
-                    thr_rows[(name, k)] = {"Theoretical": float(tk), "Estimated": float(ek)}
+                    thr_rows[(name, k)] = {
+                        "Theoretical": float(tk),
+                        "Estimated": float(ek),
+                    }
         table = pd.DataFrame.from_dict(rows, orient="index")
         table.index.name = "Set"
         for col in ("range ratio", "slope"):
@@ -2674,23 +3164,43 @@ class Rasch:
                 table[f"p ({col}, BH)"] = self._bh_correction(p)
             elif correction == "bonferroni":
                 table[f"p ({col}, Bonferroni)"] = np.minimum(1.0, p * len(p))
-        padj = {"bh": "p (slope, BH)", "bonferroni": "p (slope, Bonferroni)", None: "p (slope)"}
+        padj = {
+            "bh": "p (slope, BH)",
+            "bonferroni": "p (slope, Bonferroni)",
+            None: "p (slope)",
+        }
         table["Flagged"] = table[padj[correction]] < alpha
         table["Samples"] = B
         thresholds = pd.DataFrame.from_dict(thr_rows, orient="index")
-        thresholds.index = pd.MultiIndex.from_tuples(thresholds.index, names=["Set", "Threshold"])
+        thresholds.index = pd.MultiIndex.from_tuples(
+            thresholds.index, names=["Set", "Threshold"]
+        )
         self.superitem_table = table
         self.superitem_thresholds = thresholds
         self.superitem_model = child
-        self.superitem_info = dict(groups=groups, interval=interval, no_of_samples=int(no_of_samples), failed=failed,
-                                   alternative=alternative, correction=correction, alpha=alpha, seed=seed,
-                                   estimation=kw.get("estimation"))
+        self.superitem_info = dict(
+            groups=groups,
+            interval=interval,
+            no_of_samples=int(no_of_samples),
+            failed=failed,
+            alternative=alternative,
+            correction=correction,
+            alpha=alpha,
+            seed=seed,
+            estimation=kw.get("estimation"),
+        )
         if failed:
-            warnings.warn(f"superitem_test(): {failed} of {no_of_samples} bootstrap samples could not be fitted and "
-                          "were left out.", UserWarning, stacklevel=3)
+            warnings.warn(
+                f"superitem_test(): {failed} of {no_of_samples} bootstrap samples could not be fitted and "
+                "were left out.",
+                UserWarning,
+                stacklevel=3,
+            )
         return table
 
-    def superitem_plot(self, sets=None, title=None, figsize=None, filename=None, dpi=300):
+    def superitem_plot(
+        self, sets=None, title=None, figsize=None, filename=None, dpi=300
+    ):
         """
         Estimated against theoretical superitem thresholds (both centred) for each set tested by superitem_test(),
         with the identity line: points below it at the top and above it at the bottom mean compression, i.e.
@@ -2700,7 +3210,9 @@ class Rasch:
 
         if getattr(self, "superitem_thresholds", None) is None:
             raise ValueError("Run superitem_test() first.")
-        names = list(self.superitem_table.index) if sets is None else self._as_list(sets)
+        names = (
+            list(self.superitem_table.index) if sets is None else self._as_list(sets)
+        )
         n = len(names)
         fig, axes = plt.subplots(1, n, figsize=figsize or (3.6 * n, 3.6), squeeze=False)
         for ax, name in zip(axes[0], names):
@@ -2739,18 +3251,30 @@ class Rasch:
         col.loc[groups["low"]] = "low"
         col.loc[groups["high"]] = "high"
         saved = self.__dict__.get("exogenous")
-        ex = saved.copy() if saved is not None else pd.DataFrame(index=self.person_names)
+        ex = (
+            saved.copy() if saved is not None else pd.DataFrame(index=self.person_names)
+        )
         ex["Ability group"] = col.reindex(ex.index)
         self.exogenous = ex
         try:
             with warnings.catch_warnings():
-                warnings.filterwarnings("ignore", message=r".*missing value for 'Ability group'")
+                warnings.filterwarnings(
+                    "ignore", message=r".*missing value for 'Ability group'"
+                )
                 yield "Ability group"
         finally:
             self.exogenous = saved
 
-    def dif_difference_plot(self, highlight=None, order=None, group=None, title=None, figsize=None, filename=None,
-                            dpi=300):
+    def dif_difference_plot(
+        self,
+        highlight=None,
+        order=None,
+        group=None,
+        title=None,
+        figsize=None,
+        filename=None,
+        dpi=300,
+    ):
         """
         The DIF differences of the last dif_test() (focal minus reference, purified; with split='score' or
         'person_location', high minus low) per item, with 95% intervals (difference +/- 1.96 SE). highlight: items
@@ -2772,7 +3296,9 @@ class Rasch:
             groups = list(dict.fromkeys(tab["Group"]))
             g = groups[0] if group is None else group
             if g not in groups:
-                raise ValueError(f"group {g!r} is not a focal group of the last dif_test(): {groups}.")
+                raise ValueError(
+                    f"group {g!r} is not a focal group of the last dif_test(): {groups}."
+                )
             tab = tab[tab["Group"] == g]
         items = [i for i in self.responses.columns if i in tab.index]
         if order is None:
@@ -2784,15 +3310,28 @@ class Rasch:
         hl = set(self._as_list(highlight)) if highlight is not None else set()
         fig, ax = plt.subplots(figsize=figsize or (7, 3.8))
         ax.axhline(0, color="darkred", lw=1)
-        for flag, colour, label in ((False, "C0", "Other items"), (True, "C1", "Highlighted")):
+        for flag, colour, label in (
+            (False, "C0", "Other items"),
+            (True, "C1", "Highlighted"),
+        ):
             sel = [i for i in x if (i in hl) == flag]
             if not sel:
                 continue
             xs = np.array([x[i] for i in sel])
             d = tab.loc[sel, "Difference"].to_numpy(float)
             se = tab.loc[sel, "SE"].to_numpy(float)
-            ax.errorbar(xs, d, yerr=1.96 * se, fmt="o", color=colour, ecolor=colour, elinewidth=0.8, capsize=2,
-                        label=label if hl else None, zorder=3)
+            ax.errorbar(
+                xs,
+                d,
+                yerr=1.96 * se,
+                fmt="o",
+                color=colour,
+                ecolor=colour,
+                elinewidth=0.8,
+                capsize=2,
+                label=label if hl else None,
+                zorder=3,
+            )
         if order is None or not isinstance(order, (pd.Series, dict)):
             ax.set_xticks(list(x.values()))
             ax.set_xticklabels(list(x), rotation=90, fontsize=8)
@@ -2812,23 +3351,39 @@ class Rasch:
     def _cell_cumulants(theta, thr_list):
         """Expected score and its 2nd-4th cumulants over cells with these uncentred thresholds, at each theta."""
         theta = np.atleast_1d(np.asarray(theta, float))
-        E = np.zeros(len(theta)); I = np.zeros(len(theta)); J = np.zeros(len(theta)); K4 = np.zeros(len(theta))
+        E = np.zeros(len(theta))
+        I = np.zeros(len(theta))
+        J = np.zeros(len(theta))
+        K4 = np.zeros(len(theta))
         for d in thr_list:
             P = Rasch._pcm_category_probs(theta, d)
             k = np.arange(P.shape[1])
             m = P @ k
             c = k[None, :] - m[:, None]
-            m2 = (P * c ** 2).sum(1)
-            E += m; I += m2; J += (P * c ** 3).sum(1); K4 += (P * c ** 4).sum(1) - 3 * m2 ** 2
+            m2 = (P * c**2).sum(1)
+            E += m
+            I += m2
+            J += (P * c**3).sum(1)
+            K4 += (P * c**4).sum(1) - 3 * m2**2
         return E, I, J, K4
 
-    def _score_table(self, thr_list, wle=True, ext_score_adjustment=0.5, tolerance=0.00001, max_iters=100):
+    def _score_table(
+        self,
+        thr_list,
+        wle=True,
+        ext_score_adjustment=0.5,
+        tolerance=0.00001,
+        max_iters=100,
+    ):
         """Person estimate for each total score 0..max on cells with these thresholds, as person_estimates() makes
-        them: Warm's WLE (wle=True, every score) or ML with extreme scores adjusted by ext_score_adjustment."""
+        them: Warm's WLE (wle=True, every score) or ML with extreme scores adjusted by ext_score_adjustment.
+        """
         top = int(sum(len(d) for d in thr_list))
         r = np.arange(top + 1, dtype=float)
         adj = np.clip(r, ext_score_adjustment, top - ext_score_adjustment)
-        mean_loc = float(np.mean(np.concatenate([np.asarray(d, float) for d in thr_list])))
+        mean_loc = float(
+            np.mean(np.concatenate([np.asarray(d, float) for d in thr_list]))
+        )
         est = np.log(adj) - np.log(top - adj) + mean_loc
         for _ in range(max_iters):
             E, I, _, _ = self._cell_cumulants(est, thr_list)
@@ -2839,7 +3394,9 @@ class Rasch:
         if not wle:
             return est
         mom = lambda t, rows: self._cell_cumulants(t, thr_list)  # noqa: E731
-        return np.asarray(self._solve_wle(list(r), list(est), mom, tolerance, max_iters), float)
+        return np.asarray(
+            self._solve_wle(list(r), list(est), mom, tolerance, max_iters), float
+        )
 
     def _expected_category_means(self, X, thr_cells, theta):
         """For each cell (column of X, thresholds thr_cells), the expected sum of the person estimates over the
@@ -2847,7 +3404,8 @@ class Rasch:
         num[k] = sum_n theta_n P(x_n = k | r_n), den[k] = sum_n P(x_n = k | r_n), with the exact conditional
         probabilities (no person locations: theta_n is fixed by the total). The expected mean measure num[k] /
         den[k] is what the observed mean should be under the model, given the scores, including the response's own
-        pull on the estimate. Persons whose total fixes their responses count with their observed category."""
+        pull on the estimate. Persons whose total fixes their responses count with their observed category.
+        """
         from raschpy import _esf
 
         X = np.asarray(X, float)
@@ -2880,8 +3438,12 @@ class Rasch:
         out = {}
         for k in range(1, len(expected)):
             a, b = x == k - 1, x == k
-            row = {"Observed increase": np.nan, "Observed increase SE": np.nan,
-                   "Expected increase": expected[k] - expected[k - 1], "Increase ratio": np.nan}
+            row = {
+                "Observed increase": np.nan,
+                "Observed increase SE": np.nan,
+                "Expected increase": expected[k] - expected[k - 1],
+                "Increase ratio": np.nan,
+            }
             if a.any() and b.any():
                 ma, mb = theta[a].mean(), theta[b].mean()
                 row["Observed increase"] = mb - ma
@@ -2891,9 +3453,16 @@ class Rasch:
                 per = pd.Series(u).groupby(np.asarray(pid)).sum().to_numpy()
                 G = len(per)
                 if G > 1:
-                    row["Observed increase SE"] = float(np.sqrt(G / (G - 1) * (per ** 2).sum()))
-                if np.isfinite(row["Expected increase"]) and row["Expected increase"] != 0:
-                    row["Increase ratio"] = row["Observed increase"] / row["Expected increase"]
+                    row["Observed increase SE"] = float(
+                        np.sqrt(G / (G - 1) * (per**2).sum())
+                    )
+                if (
+                    np.isfinite(row["Expected increase"])
+                    and row["Expected increase"] != 0
+                ):
+                    row["Increase ratio"] = (
+                        row["Observed increase"] / row["Expected increase"]
+                    )
             out[k] = row
         return pd.DataFrame.from_dict(out, orient="index").round(dp)
 
@@ -2908,7 +3477,9 @@ class Rasch:
         names = list(resp.columns)
         theta_all = self.persons.reindex(resp.index).to_numpy(float)
         X = resp.to_numpy(float)
-        nums, dens = self._expected_category_means(X, [thr[c] for c in names], theta_all)
+        nums, dens = self._expected_category_means(
+            X, [thr[c] for c in names], theta_all
+        )
         parts = {}
         for j, item in enumerate(names):
             x = X[:, j]
@@ -2926,8 +3497,12 @@ class Rasch:
         den = np.sum([p[5] for p in parts], axis=0)
         with np.errstate(invalid="ignore", divide="ignore"):
             expd = np.where(den > 0, num / den, np.nan)
-        return (np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts]), expd,
-                np.concatenate([np.asarray(p[3]) for p in parts]))
+        return (
+            np.concatenate([p[0] for p in parts]),
+            np.concatenate([p[1] for p in parts]),
+            expd,
+            np.concatenate([np.asarray(p[3]) for p in parts]),
+        )
 
     @staticmethod
     def _category_measure_table(x, theta, expected, dp):
@@ -2949,12 +3524,21 @@ class Rasch:
             if not np.isnan(prev) and obs[k] <= prev:
                 flag[k] = True
             prev = obs[k]
-        return pd.DataFrame({"Observed mean measure": obs.round(dp), "Expected mean measure": np.round(expected, dp),
-                             "Mean measure disordered": flag}, index=pd.Index(range(K1), name="Category"))
+        return pd.DataFrame(
+            {
+                "Observed mean measure": obs.round(dp),
+                "Expected mean measure": np.round(expected, dp),
+                "Mean measure disordered": flag,
+            },
+            index=pd.Index(range(K1), name="Category"),
+        )
 
     @staticmethod
     def _pcm_category_probs(theta, thr):
-        lp = np.c_[np.zeros(len(theta)), np.cumsum(theta[:, None] - np.asarray(thr, float)[None, :], 1)]
+        lp = np.c_[
+            np.zeros(len(theta)),
+            np.cumsum(theta[:, None] - np.asarray(thr, float)[None, :], 1),
+        ]
         p = np.exp(lp - lp.max(1, keepdims=True))
         return p / p.sum(1, keepdims=True)
 
@@ -2981,14 +3565,21 @@ class Rasch:
             self.person_estimates()
         thr = self._uncentred_item_thresholds()
         if by == "all" and len({len(t) for t in thr.values()}) > 1:
-            raise ValueError("by='all' needs every item to have the same maximum score.")
+            raise ValueError(
+                "by='all' needs every item to have the same maximum score."
+            )
         parts = self._category_parts()
         if by == "all":
             x, th, expd, _ = self._pool_parts(list(parts.values()))
             table = self._category_measure_table(x, th, expd, dp)
         else:
-            table = pd.concat({item: self._category_measure_table(p[0], p[1], p[2], dp) for item, p in parts.items()},
-                              names=["Item", "Category"])
+            table = pd.concat(
+                {
+                    item: self._category_measure_table(p[0], p[1], p[2], dp)
+                    for item, p in parts.items()
+                },
+                names=["Item", "Category"],
+            )
         self.category_measures = table
         _save_table(table, filename, file_format)
         return table
@@ -3303,7 +3894,9 @@ class Rasch:
 
         def part(V):
             aV = a @ V
-            return np.clip(np.diag(V)[None, :] - 2.0 * aV + (aV * a).sum(1)[:, None], 0.0, None)
+            return np.clip(
+                np.diag(V)[None, :] - 2.0 * aV + (aV * a).sum(1)[:, None], 0.0, None
+            )
 
         vo = part(Vo)
         va = part(Va) if np.any(Va) else np.zeros_like(vo)
@@ -3317,12 +3910,26 @@ class Rasch:
             elif n_a is None or not np.any(Va):
                 df = np.full_like(var, max(n_o - 1, 1))
             else:
-                df = np.where(pos, var**2 / (va**2 / max(n_a - 1, 1) + vo**2 / max(n_o - 1, 1)), np.inf)
+                df = np.where(
+                    pos,
+                    var**2 / (va**2 / max(n_a - 1, 1) + vo**2 / max(n_o - 1, 1)),
+                    np.inf,
+                )
         p = 2 * t_dist.sf(np.abs(t), df)
         return tc, dev, se, t, df, p
 
-    def _wald_anchor_selection(self, anchor, observed, se, alpha=0.05, min_anchors=6, anchor_cov=None,
-                               observed_cov=None, n_anchor=None, n_observed=None):
+    def _wald_anchor_selection(
+        self,
+        anchor,
+        observed,
+        se,
+        alpha=0.05,
+        min_anchors=6,
+        anchor_cov=None,
+        observed_cov=None,
+        n_anchor=None,
+        n_observed=None,
+    ):
         """
         Wald-test-based anchor-item selection: an alternative to
         _robust_anchor_selection() for deciding which supplied anchor
@@ -3417,11 +4024,18 @@ class Rasch:
         n = len(common)
         if observed_cov is not None and not set(common).issubset(observed_cov.index):
             observed_cov = None
-        Vo = (observed_cov.loc[common, common].to_numpy(float) if observed_cov is not None
-              else np.diag(table["SE"].to_numpy(float) ** 2))
+        Vo = (
+            observed_cov.loc[common, common].to_numpy(float)
+            if observed_cov is not None
+            else np.diag(table["SE"].to_numpy(float) ** 2)
+        )
         if anchor_cov is not None and not set(common).issubset(anchor_cov.index):
             raise ValueError("anchor_cov does not cover every common item.")
-        Va = anchor_cov.loc[common, common].to_numpy(float) if anchor_cov is not None else np.zeros((n, n))
+        Va = (
+            anchor_cov.loc[common, common].to_numpy(float)
+            if anchor_cov is not None
+            else np.zeros((n, n))
+        )
         d = (table["Anchor"] - table["Observed"]).to_numpy(float)
         weights = pd.Series(1.0 / (np.diag(Va) + np.diag(Vo)), index=common)
 
@@ -3429,7 +4043,9 @@ class Rasch:
         original_anchor_sd_ratio = table["Observed"].std() / table["Anchor"].std()
 
         def _wald(keep):
-            tc, dev, s, t, df, p = self._anchor_wald_stats(d, Va, Vo, keep, n_anchor, n_observed)
+            tc, dev, s, t, df, p = self._anchor_wald_stats(
+                d, Va, Vo, keep, n_anchor, n_observed
+            )
             return float(tc[0]), dev[0], s[0], t[0], df[0], p[0]
 
         stat_cols = ["Deviation", "SE (deviation)", "t", "df", "p"]
@@ -3525,7 +4141,15 @@ class Rasch:
                 return self._central_covariance()
             cov = getattr(self, "se_covariance", None)
             return cov["items"] if isinstance(cov, dict) else cov
-        boot = getattr(self, "central_bootstrap" if hasattr(self, "_central_covariance") else "item_bootstrap", None)
+        boot = getattr(
+            self,
+            (
+                "central_bootstrap"
+                if hasattr(self, "_central_covariance")
+                else "item_bootstrap"
+            ),
+            None,
+        )
         return self._boot_cov(boot)
 
     @staticmethod
@@ -3542,7 +4166,6 @@ class Rasch:
         if len(X) < 3:
             return None
         return pd.DataFrame(np.atleast_2d(np.cov(X.T)), index=cols, columns=cols)
-
 
     def _bootstrap_value_matrix(self, samples, attr, index):
         """
@@ -3595,8 +4218,20 @@ class Rasch:
             warnings.warn(msg, w.category, stacklevel=4)
 
     @classmethod
-    def _anchor_tc_draws(cls, ref, foc, Va, Vo, n_a, n_o, selection_method, corr_tol, sd_ratio_tol, min_anchors,
-                         wald_alpha):
+    def _anchor_tc_draws(
+        cls,
+        ref,
+        foc,
+        Va,
+        Vo,
+        n_a,
+        n_o,
+        selection_method,
+        corr_tol,
+        sd_ratio_tol,
+        min_anchors,
+        wald_alpha,
+    ):
         """
         Translation constant for each draw (row) of the candidate anchors' reference values ref and focal values
         foc (draws x candidates), with the anchor selection redone in every draw: the same rules as
@@ -3612,7 +4247,9 @@ class Rasch:
             if n > min_anchors:
                 for _ in range(n - min_anchors):
                     _, _, _, t, _, p = cls._anchor_wald_stats(d, Va, Vo, keep, n_a, n_o)
-                    bad = ((p <= wald_alpha) & keep).any(1) & (keep.sum(1) > min_anchors)
+                    bad = ((p <= wald_alpha) & keep).any(1) & (
+                        keep.sum(1) > min_anchors
+                    )
                     if not bad.any():
                         break
                     worst = np.where(keep, np.abs(t), -1.0).argmax(1)
@@ -3631,10 +4268,18 @@ class Rasch:
                 while True:
                     a_, o_ = ref[b, k], foc[b, k]
                     sa = a_.std(ddof=1)
-                    corr = np.corrcoef(a_, o_)[0, 1] if sa > 0 and o_.std(ddof=1) > 0 else np.nan
+                    corr = (
+                        np.corrcoef(a_, o_)[0, 1]
+                        if sa > 0 and o_.std(ddof=1) > 0
+                        else np.nan
+                    )
                     ratio = o_.std(ddof=1) / sa if sa > 0 else np.nan
                     # same test as _robust_anchor_selection's loop (a NaN comparison counts as satisfied)
-                    if not ((corr < corr_tol) or (ratio < 1 / sd_ratio_tol) or (ratio > sd_ratio_tol)):
+                    if not (
+                        (corr < corr_tol)
+                        or (ratio < 1 / sd_ratio_tol)
+                        or (ratio > sd_ratio_tol)
+                    ):
                         break
                     if k.sum() <= min_anchors:
                         break
@@ -3642,8 +4287,18 @@ class Rasch:
         n_k = keep.sum(1)
         return (np.where(keep, ref, 0.0).sum(1) - np.where(keep, foc, 0.0).sum(1)) / n_k
 
-    def _purification_draws(self, cols, ref_col, focal_col, ref_se_col, focal_se_col, ref_boot, focal_boot,
-                            ref_cov, focal_cov):
+    def _purification_draws(
+        self,
+        cols,
+        ref_col,
+        focal_col,
+        ref_se_col,
+        focal_se_col,
+        ref_boot,
+        focal_boot,
+        ref_cov,
+        focal_cov,
+    ):
         """
         Paired draws of the reference and focal values of cols (each draws x len(cols)) for re-selecting the
         anchors, each group's from the same source as its standard errors: draws from a normal distribution
@@ -3653,7 +4308,10 @@ class Rasch:
         when it uses the bootstrap; resamples are paired in order, the first min(B_ref, B_focal). None if a group
         has no finite source.
         """
-        groups = ((ref_col, ref_se_col, ref_boot, ref_cov), (focal_col, focal_se_col, focal_boot, focal_cov))
+        groups = (
+            (ref_col, ref_se_col, ref_boot, ref_cov),
+            (focal_col, focal_se_col, focal_boot, focal_cov),
+        )
         src = []
         for col, se_col, boot, cov in groups:
             if cov is not None and set(cols).issubset(cov.index):
@@ -3741,15 +4399,20 @@ class Rasch:
         # each group's covariance matrix of the units for the Wald selection: analytic, else bootstrap, else diagonal
         sel_cov = {}
         if selection_method == "wald":
-            for key, cov, boot, se_col in (("ref", ref_cov, ref_boot, ref_se_col),
-                                           ("focal", focal_cov, focal_boot, focal_se_col)):
+            for key, cov, boot, se_col in (
+                ("ref", ref_cov, ref_boot, ref_se_col),
+                ("focal", focal_cov, focal_boot, focal_se_col),
+            ):
                 if cov is not None and set(idx).issubset(cov.index):
                     sel_cov[key] = cov.loc[idx, idx]
                 else:
                     sel_cov[key] = self._boot_cov(boot, idx)
                     if sel_cov[key] is None:
-                        sel_cov[key] = pd.DataFrame(np.diag(se_col.loc[idx].to_numpy(float) ** 2),
-                                                    index=idx, columns=idx)
+                        sel_cov[key] = pd.DataFrame(
+                            np.diag(se_col.loc[idx].to_numpy(float) ** 2),
+                            index=idx,
+                            columns=idx,
+                        )
         tc_per_unit = pd.Series(index=idx, dtype=float)
         ref_var_per_unit = pd.Series(index=idx, dtype=float)
         focal_var_per_unit = pd.Series(index=idx, dtype=float)
@@ -3835,9 +4498,16 @@ class Rasch:
                         Vsr = cov.loc[sel, r].values
                         store[r] = float(cov.loc[r, r] - 2.0 * a @ Vsr + a @ Vss @ a)
                 elif n_sel > 0:
-                    a = (w / w.sum()).reindex(sel).values if w is not None else np.full(n_sel, 1.0 / n_sel)
+                    a = (
+                        (w / w.sum()).reindex(sel).values
+                        if w is not None
+                        else np.full(n_sel, 1.0 / n_sel)
+                    )
                     tc_var = float(
-                        (a**2 * (ref_se_o.loc[sel] ** 2 + focal_se_o.loc[sel] ** 2).values).sum()
+                        (
+                            a**2
+                            * (ref_se_o.loc[sel] ** 2 + focal_se_o.loc[sel] ** 2).values
+                        ).sum()
                     )
                     ref_var_per_unit[r] = ref_se_col.loc[r] ** 2
                     focal_var_per_unit[r] = focal_se_col.loc[r] ** 2 + tc_var
@@ -3847,23 +4517,37 @@ class Rasch:
                 if (
                     self._RESELECT_ANCHORS
                     and selection_method in ("wald", "robust_z")
-                    and len(others) > min_anchors  # otherwise nothing can be dropped: the fixed-set variance is exact
+                    and len(others)
+                    > min_anchors  # otherwise nothing can be dropped: the fixed-set variance is exact
                     and n_sel > 0
                     and np.isfinite(ref_var_per_unit[r] + focal_var_per_unit[r])
                 ):
                     cols = list(others) + [r]
                     draws = self._purification_draws(
-                        cols, ref_col, focal_col, ref_se_col, focal_se_col,
-                        ref_boot, focal_boot, ref_cov, focal_cov,
+                        cols,
+                        ref_col,
+                        focal_col,
+                        ref_se_col,
+                        focal_se_col,
+                        ref_boot,
+                        focal_boot,
+                        ref_cov,
+                        focal_cov,
                     )
                     if draws is not None:
                         R_d, F_d = draws
                         # null for r and the kept anchors: expected focal value = reference - tc
                         null_units = [u for u in cols if u in set(sel) or u == r]
-                        shift = np.array([
-                            (ref_col.loc[u] - tc_per_unit[r] - focal_col.loc[u]) if u in null_units else 0.0
-                            for u in cols
-                        ])
+                        shift = np.array(
+                            [
+                                (
+                                    (ref_col.loc[u] - tc_per_unit[r] - focal_col.loc[u])
+                                    if u in null_units
+                                    else 0.0
+                                )
+                                for u in cols
+                            ]
+                        )
                         F_d = F_d + shift
                         if selection_method == "wald":
                             Va_o = sel_cov["ref"].loc[others, others].to_numpy(float)
@@ -3871,8 +4555,17 @@ class Rasch:
                         else:
                             Va_o = Vo_o = None
                         tc_d = self._anchor_tc_draws(
-                            R_d[:, :-1], F_d[:, :-1], Va_o, Vo_o, n_ref, n_focal, selection_method,
-                            corr_tol, sd_ratio_tol, min_anchors, wald_alpha,
+                            R_d[:, :-1],
+                            F_d[:, :-1],
+                            Va_o,
+                            Vo_o,
+                            n_ref,
+                            n_focal,
+                            selection_method,
+                            corr_tol,
+                            sd_ratio_tol,
+                            min_anchors,
+                            wald_alpha,
                         )
                         v = float(np.var(F_d[:, -1] + tc_d - R_d[:, -1], ddof=1))
                         # keep the split between the groups (Welch df, size_adjust) and rescale to the total
@@ -4100,7 +4793,13 @@ class Rasch:
         else:
             self.anchor_plot = None
 
-    _SELECTION_DEPRECATED = ("likelihood", "warm_corr", "tolerance", "max_iters", "ext_score_adjustment")
+    _SELECTION_DEPRECATED = (
+        "likelihood",
+        "warm_corr",
+        "tolerance",
+        "max_iters",
+        "ext_score_adjustment",
+    )
 
     @staticmethod
     def _resolve_aic_sig_test(aic_relative_likelihood, aic_sig_test):
@@ -4133,7 +4832,10 @@ class Rasch:
         """Stacked uncentred thresholds (item by item): RSM's delta_i + tau_h, or PCM's thresholds_uncentred."""
         if pcm is not None:
             return np.concatenate(
-                [pcm.thresholds_uncentred.loc[n].dropna().to_numpy(float) for n in names]
+                [
+                    pcm.thresholds_uncentred.loc[n].dropna().to_numpy(float)
+                    for n in names
+                ]
             )
         d = rsm.items.reindex(names).to_numpy(float)
         tau = np.asarray(rsm.thresholds, float)[-K:]
@@ -4143,31 +4845,58 @@ class Rasch:
     # default of MFRM.per_rater_model_selection (delta=0.1)
     _POWER_DELTA_DEFAULT = 0.1
 
-    def _rsm_pcm_model_selection(self, test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed, delta,
-                                 delta_units, sampling, power_threshold, n_subsamples, ridge=None,
-                                 delta_measure="either", runner=None):
+    def _rsm_pcm_model_selection(
+        self,
+        test,
+        aic_relative_likelihood,
+        alpha,
+        min_effect,
+        no_of_samples,
+        seed,
+        delta,
+        delta_units,
+        sampling,
+        power_threshold,
+        n_subsamples,
+        ridge=None,
+        delta_measure="either",
+        runner=None,
+    ):
         """model_selection()'s RSM-vs-PCM comparison with its arguments checked: the comparison on the full data
         (_run_rsm_pcm_selection), then, with sampling=n, the likelihood ratio test refitted on random subsamples.
-        runner: a function taking the checked arguments in their place (grouped rating scales' chain)."""
+        runner: a function taking the checked arguments in their place (grouped rating scales' chain).
+        """
         if isinstance(sampling, str) and sampling == "auto":
             sampling = None  # v1.4.0's default: subsampled only under the joint likelihood, which is no longer used
         dynamic = isinstance(sampling, str) and sampling == "dynamic"
         if dynamic:
             # v1.4.0's subsample size, now with both models refitted on each subsample
             from raschpy.rsm import RSM
-            m_max = (int(self.max_score) if isinstance(self, RSM)
-                     else int(np.nanmax(np.asarray(self.max_score_vector, float))))
-            sampling = int(min(20 * (len(self.item_names) - 1) * max(m_max - 1, 1), 1500))
+
+            m_max = (
+                int(self.max_score)
+                if isinstance(self, RSM)
+                else int(np.nanmax(np.asarray(self.max_score_vector, float)))
+            )
+            sampling = int(
+                min(20 * (len(self.item_names) - 1) * max(m_max - 1, 1), 1500)
+            )
         elif isinstance(sampling, str):
             if sampling != "power":
-                raise ValueError("sampling must be None, 'power', 'dynamic' or a whole number of persons.")
+                raise ValueError(
+                    "sampling must be None, 'power', 'dynamic' or a whole number of persons."
+                )
         elif sampling is not None:
             if isinstance(sampling, bool) or int(sampling) != sampling or sampling < 2:
-                raise ValueError("sampling must be None, 'power', 'dynamic' or a whole number of persons (at least 2).")
+                raise ValueError(
+                    "sampling must be None, 'power', 'dynamic' or a whole number of persons (at least 2)."
+                )
             sampling = int(sampling)
         if sampling is not None and test not in (None, "LR"):
-            raise ValueError("model_selection(sampling=...) applies to test='LR' only (the default test=None "
-                             "resolves to 'LR' when sampling is given).")
+            raise ValueError(
+                "model_selection(sampling=...) applies to test='LR' only (the default test=None "
+                "resolves to 'LR' when sampling is given)."
+            )
         if test is None and sampling is not None:
             test = "LR"
         delta_default = delta is None
@@ -4181,38 +4910,81 @@ class Rasch:
         if delta_units not in ("logits", "width"):
             raise ValueError("delta_units must be 'logits' or 'width'.")
         if sampling == "power" and not delta > 0:
-            raise ValueError("model_selection(sampling='power') needs delta > 0: the departure the study should "
-                             "detect.")
+            raise ValueError(
+                "model_selection(sampling='power') needs delta > 0: the departure the study should "
+                "detect."
+            )
         if isinstance(sampling, int) and delta > 0:
-            raise ValueError("model_selection(): delta (the close-fit test) cannot be combined with sampling=n; use "
-                             "one or the other.")
+            raise ValueError(
+                "model_selection(): delta (the close-fit test) cannot be combined with sampling=n; use "
+                "one or the other."
+            )
         if not 0 < power_threshold < 1:
             raise ValueError("power_threshold must be between 0 and 1.")
         if int(n_subsamples) != n_subsamples or n_subsamples < 1:
             raise ValueError("n_subsamples must be a whole number of at least 1.")
-        if ridge is not None and getattr(self, "estimation", None) not in ("cml", "cp-full-rcl", "cpat-rcl"):
+        if ridge is not None and getattr(self, "estimation", None) not in (
+            "cml",
+            "cp-full-rcl",
+            "cpat-rcl",
+        ):
             raise ValueError(
                 "model_selection(ridge=...) needs estimates from estimation='cml', 'cp-full-rcl' or 'cpat-rcl'; "
                 f"these are from estimation={getattr(self, 'estimation', None)!r}."
             )
         if runner is not None:
-            return runner(test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed, float(delta),
-                          delta_units, sampling, power_threshold, int(n_subsamples), ridge, delta_measure,
-                          delta_default, dynamic)
-        self._run_rsm_pcm_selection(test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed,
-                                    delta=float(delta), delta_units=delta_units, sampling=sampling,
-                                    power_threshold=power_threshold, pcm_ridge=ridge, delta_measure=delta_measure,
-                                    delta_default=delta_default)
+            return runner(
+                test,
+                aic_relative_likelihood,
+                alpha,
+                min_effect,
+                no_of_samples,
+                seed,
+                float(delta),
+                delta_units,
+                sampling,
+                power_threshold,
+                int(n_subsamples),
+                ridge,
+                delta_measure,
+                delta_default,
+                dynamic,
+            )
+        self._run_rsm_pcm_selection(
+            test,
+            aic_relative_likelihood,
+            alpha,
+            min_effect,
+            no_of_samples,
+            seed,
+            delta=float(delta),
+            delta_units=delta_units,
+            sampling=sampling,
+            power_threshold=power_threshold,
+            pcm_ridge=ridge,
+            delta_measure=delta_measure,
+            delta_default=delta_default,
+        )
         self.model_comparison_rsm_pcm_sampling = None
         if isinstance(sampling, int):
-            self._subsample_rsm_pcm(sampling, int(n_subsamples), alpha, min_effect, no_of_samples, seed,
-                                    pcm_ridge=ridge)
+            self._subsample_rsm_pcm(
+                sampling,
+                int(n_subsamples),
+                alpha,
+                min_effect,
+                no_of_samples,
+                seed,
+                pcm_ridge=ridge,
+            )
             self.model_comparison_rsm_pcm_sampling["dynamic"] = dynamic
 
-    def _subsample_rsm_pcm(self, n, n_subsamples, alpha, min_effect, no_of_samples, seed, pcm_ridge=None):
+    def _subsample_rsm_pcm(
+        self, n, n_subsamples, alpha, min_effect, no_of_samples, seed, pcm_ridge=None
+    ):
         """sampling=n: the likelihood ratio test refitted on n persons drawn at random (both models, with the
         object's calibration settings), n_subsamples times; PCM is preferred if more than half the subsamples reject
-        RSM (and min_effect holds on the full data). The seed is recorded so the draws can be repeated."""
+        RSM (and min_effect holds on the full data). The seed is recorded so the draws can be repeated.
+        """
         from raschpy.rsm import RSM
 
         names = list(self.item_names)
@@ -4224,7 +4996,11 @@ class Rasch:
             rec.update(decision="full data (n is at least the number of persons)")
             self.model_comparison_rsm_pcm_sampling = rec
             self.model_comparison_rsm_pcm_lr_summary = pd.concat(
-                [s.drop("Preferred"), pd.Series({"Subsample size": n, "Subsamples": 0}), s[["Preferred"]]]
+                [
+                    s.drop("Preferred"),
+                    pd.Series({"Subsample size": n, "Subsamples": 0}),
+                    s[["Preferred"]],
+                ]
             ).rename(s.name)
             return
         if seed is None:
@@ -4236,29 +5012,64 @@ class Rasch:
         for _ in range(n_subsamples):
             Z = X.iloc[np.sort(rng.choice(N, n, replace=False))]
             with warnings.catch_warnings():
-                warnings.simplefilter("ignore")  # the full data have already been reported on
-                m = (type(self)(Z, max_score=int(self.max_score)) if is_rsm
-                     else type(self)(Z, max_score_vector=self.max_score_vector.reindex(names)))
+                warnings.simplefilter(
+                    "ignore"
+                )  # the full data have already been reported on
+                m = (
+                    type(self)(Z, max_score=int(self.max_score))
+                    if is_rsm
+                    else type(self)(
+                        Z, max_score_vector=self.max_score_vector.reindex(names)
+                    )
+                )
                 m.calibrate(**kw)
-                m._run_rsm_pcm_selection("LR", True, alpha, 0, no_of_samples, int(rng.integers(2**31 - 1)),
-                                         delta_units="logits", pcm_ridge=pcm_ridge)
+                m._run_rsm_pcm_selection(
+                    "LR",
+                    True,
+                    alpha,
+                    0,
+                    no_of_samples,
+                    int(rng.integers(2**31 - 1)),
+                    delta_units="logits",
+                    pcm_ridge=pcm_ridge,
+                )
             ps.append(float(m.model_comparison_rsm_pcm_p))
         share = float(np.mean(np.asarray(ps) <= alpha))
-        effect_ok = min_effect <= 0 or self.model_comparison_rsm_pcm_delta_hat >= min_effect
+        effect_ok = (
+            min_effect <= 0 or self.model_comparison_rsm_pcm_delta_hat >= min_effect
+        )
         preferred = "PCM" if (share > 0.5 and effect_ok) else "RSM"
         rec.update(decision="subsamples", seed=seed, p=ps, share_rejecting=share)
         self.model_comparison_rsm_pcm_sampling = rec
         self.model_comparison_rsm_pcm_lr_preferred = preferred
-        extra = {"Subsample size": n, "Subsamples": n_subsamples, "Share rejecting RSM": share, "Seed": seed}
+        extra = {
+            "Subsample size": n,
+            "Subsamples": n_subsamples,
+            "Share rejecting RSM": share,
+            "Seed": seed,
+        }
         if n_subsamples == 1:
             extra["p-value (subsample)"] = ps[0]
         self.model_comparison_rsm_pcm_lr_summary = pd.concat(
             [s.drop("Preferred"), pd.Series(extra), pd.Series({"Preferred": preferred})]
         ).rename(s.name)
 
-    def _run_rsm_pcm_selection(self, test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed,
-                               delta=0.0, delta_units="width", sampling=None, power_threshold=0.8, pcm_ridge=None,
-                               delta_measure="either", delta_default=False):
+    def _run_rsm_pcm_selection(
+        self,
+        test,
+        aic_relative_likelihood,
+        alpha,
+        min_effect,
+        no_of_samples,
+        seed,
+        delta=0.0,
+        delta_units="width",
+        sampling=None,
+        power_threshold=0.8,
+        pcm_ridge=None,
+        delta_measure="either",
+        delta_default=False,
+    ):
         """
         model_selection()'s RSM-vs-PCM comparison on the object's estimation (see RSM.model_selection):
         'cml' -> LR of the conditional log-likelihoods, the other model fitted by CML; 'cp-full-rcl' or 'cpat-rcl'
@@ -4293,31 +5104,65 @@ class Rasch:
         if pcm_ridge is not None and not is_rsm:
             refit = PCM(X, max_score_vector=Kv)
             with warnings.catch_warnings():
-                warnings.simplefilter("ignore")  # the object's own fit has already reported on the data
+                warnings.simplefilter(
+                    "ignore"
+                )  # the object's own fit has already reported on the data
                 refit.calibrate(**self._calibration_kw(ridge=pcm_ridge))
         ridge_kw = {} if pcm_ridge is None else dict(ridge=pcm_ridge)
-        common = dict(test=test, aic_relative_likelihood=aic_relative_likelihood, alpha=alpha, min_effect=min_effect,
-                      X=X, K=K, estimation=est, n_persons=n_persons, delta=delta, delta_units=delta_units,
-                      sampling=sampling, power_threshold=power_threshold, delta_measure=delta_measure,
-                      delta_default=delta_default)
+        common = dict(
+            test=test,
+            aic_relative_likelihood=aic_relative_likelihood,
+            alpha=alpha,
+            min_effect=min_effect,
+            X=X,
+            K=K,
+            estimation=est,
+            n_persons=n_persons,
+            delta=delta,
+            delta_units=delta_units,
+            sampling=sampling,
+            power_threshold=power_threshold,
+            delta_measure=delta_measure,
+            delta_default=delta_default,
+        )
         if est == "cml":
-            rsm, pcm = ((self, other(PCM, estimation="cml", **ridge_kw)) if is_rsm
-                        else (other(RSM, estimation="cml"), self if pcm_ridge is None else refit))
+            rsm, pcm = (
+                (self, other(PCM, estimation="cml", **ridge_kw))
+                if is_rsm
+                else (
+                    other(RSM, estimation="cml"),
+                    self if pcm_ridge is None else refit,
+                )
+            )
             if list(rsm.item_names) != names or list(pcm.item_names) != names:
                 raise ValueError(
                     "model_selection() under CML needs CML estimates for every item in both RSM and PCM; items "
                     f"were removed ({sorted(set(names) - (set(rsm.item_names) & set(pcm.item_names)))}). "
                     "Use estimation='cp-full-rcl', which keeps them."
                 )
-            self._compare_rsm_pcm(self._stacked(rsm=rsm, names=names, K=K), self._stacked(pcm=pcm, names=names),
-                                  "cml", detail=dict(ll_rsm=rsm.convergence["log_likelihood"],
-                                                     ll_pcm=pcm.convergence["log_likelihood"]), **common)
+            self._compare_rsm_pcm(
+                self._stacked(rsm=rsm, names=names, K=K),
+                self._stacked(pcm=pcm, names=names),
+                "cml",
+                detail=dict(
+                    ll_rsm=rsm.convergence["log_likelihood"],
+                    ll_pcm=pcm.convergence["log_likelihood"],
+                ),
+                **common,
+            )
             return
         if est in ("cp-full-rcl", "cpat-rcl"):
-            rsm, pcm = ((self, other(PCM, estimation=est, **ridge_kw)) if is_rsm
-                        else (other(RSM, estimation=est), self if pcm_ridge is None else refit))
-            self._compare_rsm_pcm(self._stacked(rsm=rsm, names=names, K=K), self._stacked(pcm=pcm, names=names),
-                                  "composite", **common)
+            rsm, pcm = (
+                (self, other(PCM, estimation=est, **ridge_kw))
+                if is_rsm
+                else (other(RSM, estimation=est), self if pcm_ridge is None else refit)
+            )
+            self._compare_rsm_pcm(
+                self._stacked(rsm=rsm, names=names, K=K),
+                self._stacked(pcm=pcm, names=names),
+                "composite",
+                **common,
+            )
             return
         pair_kw = dict(estimation="pair", method=method)
         if est in ("pair", "pair-cpat") and method == "log-lik":
@@ -4326,7 +5171,9 @@ class Rasch:
             if mat is not None:
                 A0, _ = _selection.bases(I, K)
                 b_rsm = _selection.bt_restricted_fit(mat, A0)
-                self._compare_rsm_pcm(b_rsm, self._stacked(pcm=pcm, names=names), "composite", **common)
+                self._compare_rsm_pcm(
+                    b_rsm, self._stacked(pcm=pcm, names=names), "composite", **common
+                )
                 return
         # no likelihood for this estimator: conditional parametric bootstrap, both models fitted with the object's
         # own estimator
@@ -4340,8 +5187,12 @@ class Rasch:
             return m
 
         def stat(Z, rsm=None, pcm=None):
-            b0 = self._stacked(rsm=fit_on(Z, RSM, rsm_kw) if rsm is None else rsm, names=names, K=K)
-            b1 = self._stacked(pcm=fit_on(Z, PCM, pcm_kw) if pcm is None else pcm, names=names)
+            b0 = self._stacked(
+                rsm=fit_on(Z, RSM, rsm_kw) if rsm is None else rsm, names=names, K=K
+            )
+            b1 = self._stacked(
+                pcm=fit_on(Z, PCM, pcm_kw) if pcm is None else pcm, names=names
+            )
             return _selection.threshold_difference(b0, b1, I, K)
 
         rsm = self if is_rsm else other(RSM, **rsm_kw)
@@ -4350,18 +5201,53 @@ class Rasch:
         # the datasets are simulated from RSM's 'cp-full-rcl' fit (the most accurate estimate of the null
         # distribution); the statistic is still the object's estimator's
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # the object's fit has already reported on the data
-            b_sim = self._stacked(rsm=other(RSM, estimation="cp-full-rcl"), names=names, K=K)
+            warnings.simplefilter(
+                "ignore"
+            )  # the object's fit has already reported on the data
+            b_sim = self._stacked(
+                rsm=other(RSM, estimation="cp-full-rcl"), names=names, K=K
+            )
         _, p, used = _selection.bootstrap_p(
-            X, K, b_sim, stat, int(no_of_samples), np.random.default_rng(seed),
-            track=lambda it: _progress.track(it, "Model selection bootstrap", unit="resamples"), observed=T,
+            X,
+            K,
+            b_sim,
+            stat,
+            int(no_of_samples),
+            np.random.default_rng(seed),
+            track=lambda it: _progress.track(
+                it, "Model selection bootstrap", unit="resamples"
+            ),
+            observed=T,
         )
-        self._compare_rsm_pcm(self._stacked(rsm=rsm, names=names, K=K), self._stacked(pcm=pcm, names=names),
-                              "bootstrap", detail=dict(statistic=T, p=p, resamples=used), **common)
+        self._compare_rsm_pcm(
+            self._stacked(rsm=rsm, names=names, K=K),
+            self._stacked(pcm=pcm, names=names),
+            "bootstrap",
+            detail=dict(statistic=T, p=p, resamples=used),
+            **common,
+        )
 
-    def _compare_rsm_pcm(self, b_rsm, b_pcm, route, test, aic_relative_likelihood, alpha, min_effect, X, K, estimation,
-                         n_persons, detail=None, delta=0.0, delta_units="width", sampling=None, power_threshold=0.8,
-                         delta_measure="either", delta_default=False):
+    def _compare_rsm_pcm(
+        self,
+        b_rsm,
+        b_pcm,
+        route,
+        test,
+        aic_relative_likelihood,
+        alpha,
+        min_effect,
+        X,
+        K,
+        estimation,
+        n_persons,
+        detail=None,
+        delta=0.0,
+        delta_units="width",
+        sampling=None,
+        power_threshold=0.8,
+        delta_measure="either",
+        delta_default=False,
+    ):
         """
         Set model_comparison_rsm_pcm_* from the comparison of route ('composite' or 'bootstrap', with its
         statistic and p in detail, or 'cml' with the log-likelihoods) at the stacked uncentred thresholds b_rsm
@@ -4371,15 +5257,58 @@ class Rasch:
 
         I = X.shape[1]
         A0, E = _selection.bases(I, K)
-        self._compare_nested(b_rsm, b_pcm, route, test, aic_relative_likelihood, alpha, min_effect, X, [K] * I,
-                             estimation, n_persons, A0, E, detail=detail, delta=delta, delta_units=delta_units,
-                             sampling=sampling, power_threshold=power_threshold, delta_measure=delta_measure,
-                             delta_default=delta_default)
+        self._compare_nested(
+            b_rsm,
+            b_pcm,
+            route,
+            test,
+            aic_relative_likelihood,
+            alpha,
+            min_effect,
+            X,
+            [K] * I,
+            estimation,
+            n_persons,
+            A0,
+            E,
+            detail=detail,
+            delta=delta,
+            delta_units=delta_units,
+            sampling=sampling,
+            power_threshold=power_threshold,
+            delta_measure=delta_measure,
+            delta_default=delta_default,
+        )
 
-    def _compare_nested(self, b_rsm, b_pcm, route, test, aic_relative_likelihood, alpha, min_effect, X, Ks, estimation,
-                        n_persons, A0, E, detail=None, delta=0.0, delta_units="width", sampling=None,
-                        power_threshold=0.8, delta_measure="either", delta_default=False, small="RSM", big="PCM",
-                        prefix="model_comparison_rsm_pcm", units=None, patterns=None, unit_name="item"):
+    def _compare_nested(
+        self,
+        b_rsm,
+        b_pcm,
+        route,
+        test,
+        aic_relative_likelihood,
+        alpha,
+        min_effect,
+        X,
+        Ks,
+        estimation,
+        n_persons,
+        A0,
+        E,
+        detail=None,
+        delta=0.0,
+        delta_units="width",
+        sampling=None,
+        power_threshold=0.8,
+        delta_measure="either",
+        delta_default=False,
+        small="RSM",
+        big="PCM",
+        prefix="model_comparison_rsm_pcm",
+        units=None,
+        patterns=None,
+        unit_name="item",
+    ):
         """
         Set {prefix}_* from the comparison of a smaller model within a larger one (model_selection(): RSM within
         PCM, and the steps of grouped rating scales' chain) by route ('composite' or 'bootstrap', with its statistic
@@ -4405,8 +5334,13 @@ class Rasch:
             tau_pcm = (b_pcm - b_pcm.reshape(I, K).mean(1).repeat(K)).reshape(I, K)
             effect = float(np.abs(tau_pcm - tau_rsm).max())
         else:
-            cen = lambda v, i: v[off[i]:off[i + 1]] - v[off[i]:off[i + 1]].mean()
-            effect = float(max(np.abs(cen(b_pcm, i) - cen(b_rsm, i)).max() for i in range(I)))
+
+            def cen(v, i):
+                return v[off[i] : off[i + 1]] - v[off[i] : off[i + 1]].mean()
+
+            effect = float(
+                max(np.abs(cen(b_pcm, i) - cen(b_rsm, i)).max() for i in range(I))
+            )
         out.effect = effect
         if uniform:
             thin, unused = _selection.thin_categories(X, K)
@@ -4449,12 +5383,18 @@ class Rasch:
             pen_rsm, pen_pcm = k_rsm, k_pcm
             extra = {"LR statistic": stat, "df": df}
         elif route == "composite":
-            r = _selection.composite_lr(X, K, b_rsm, b_pcm, cpat=estimation == "cpat-rcl", Ks=Ks, A0=A0, E=E)
+            r = _selection.composite_lr(
+                X, K, b_rsm, b_pcm, cpat=estimation == "cpat-rcl", Ks=Ks, A0=A0, E=E
+            )
             stat, p, ll_rsm, ll_pcm = r["statistic"], r["p"], r["cl_rsm"], r["cl_pcm"]
             pen_rsm, pen_pcm = r["penalty_rsm"], r["penalty_pcm"]
             df = r["df"]
-            extra = {"Composite LR statistic": stat, "df": df, "Scale": r["scale"],
-                     "df (Satterthwaite)": r["df_satterthwaite"]}
+            extra = {
+                "Composite LR statistic": stat,
+                "df": df,
+                "Scale": r["scale"],
+                "df (Satterthwaite)": r["df_satterthwaite"],
+            }
             info.update({k: r[k] for k in ("weight_min", "weight_max")})
         else:  # bootstrap
             stat, p = detail["statistic"], detail["p"]
@@ -4462,8 +5402,16 @@ class Rasch:
             extra = {"Statistic": stat, "Resamples": detail["resamples"]}
             ll_rsm = ll_pcm = pen_rsm = pen_pcm = None
         out.info = info
-        lab = {"cml": "LR test", "composite": "composite LR test", "bootstrap": "bootstrap test"}[route]
-        priv = "_rsm_pcm_close_fit_parts" if prefix == "model_comparison_rsm_pcm" else f"_{prefix}_close_fit_parts"
+        lab = {
+            "cml": "LR test",
+            "composite": "composite LR test",
+            "bootstrap": "bootstrap test",
+        }[route]
+        priv = (
+            "_rsm_pcm_close_fit_parts"
+            if prefix == "model_comparison_rsm_pcm"
+            else f"_{prefix}_close_fit_parts"
+        )
 
         # the departure from RSM: PCM's thresholds minus RSM's (both centred) over the item x threshold combinations;
         # its size is their root mean square weighted by 1 / (sampling variance of PCM's estimate) (_departure_size).
@@ -4471,22 +5419,46 @@ class Rasch:
         # on average (_selection.CmlCloseFitNull, CompositeCloseFitNull); with a composite likelihood, the statistic is
         # a weighted sum of chi-squares (Kent's weights lam, and the observed departure's shift per component b; see
         # _selection.close_fit_parts) and the computed shift is spread over its components in proportion to b^2
-        b0c, b1c = np.asarray(b_rsm, float) - np.mean(b_rsm), np.asarray(b_pcm, float) - np.mean(b_pcm)
-        exact = cov = None  # cov: sampling covariance of PCM's centred thresholds (for the per-item test)
+        b0c, b1c = np.asarray(b_rsm, float) - np.mean(b_rsm), np.asarray(
+            b_pcm, float
+        ) - np.mean(b_pcm)
+        exact = cov = (
+            None  # cov: sampling covariance of PCM's centred thresholds (for the per-item test)
+        )
         if route == "cml":
-            lam, b_obs, var, H = self._cml_close_fit_parts(X, K, b0c, b1c, hessian=True, Ks=Ks, A0=A0, E=E)
+            lam, b_obs, var, H = self._cml_close_fit_parts(
+                X, K, b0c, b1c, hessian=True, Ks=Ks, A0=A0, E=E
+            )
             Bm = np.hstack([A0, E])
             cov = Bm @ _selection._pinv_sym(H) @ Bm.T
             q0 = A0.shape[1]
-            exact = _selection.CmlCloseFitNull(X, K, b0c, b1c, functools.partial(self._departure_size, var=var),
-                                               rsm_info=H[:q0, :q0], **({} if uniform and units is None else
-                                                                        dict(Ks=Ks, A0=A0, df=E.shape[1])))
+            exact = _selection.CmlCloseFitNull(
+                X,
+                K,
+                b0c,
+                b1c,
+                functools.partial(self._departure_size, var=var),
+                rsm_info=H[:q0, :q0],
+                **(
+                    {}
+                    if uniform and units is None
+                    else dict(Ks=Ks, A0=A0, df=E.shape[1])
+                ),
+            )
         elif route == "composite":
             (lam, b_obs), var, cov = r["parts"], r["var_pcm"], r.get("cov_pcm")
             if len(lam):
-                exact = _selection.CompositeCloseFitNull(X, K, b0c, b1c, functools.partial(self._departure_size, var=var),
-                                                         lam, b_obs, cpat=estimation == "cpat-rcl",
-                                                         **({} if uniform and units is None else dict(Ks=Ks, A0=A0)))
+                exact = _selection.CompositeCloseFitNull(
+                    X,
+                    K,
+                    b0c,
+                    b1c,
+                    functools.partial(self._departure_size, var=var),
+                    lam,
+                    b_obs,
+                    cpat=estimation == "cpat-rcl",
+                    **({} if uniform and units is None else dict(Ks=Ks, A0=A0)),
+                )
         else:
             lam = b_obs = var = None
         rms = self._departure_size(b1c - b0c, var)
@@ -4494,7 +5466,9 @@ class Rasch:
             delta = 0.0  # the default tolerance: the bootstrap test has no close-fit version
         need_units = delta > 0 or min_effect > 0 or sampling == "power"
         try:
-            unit, units_ = self._delta_unit(b0c, I, K, delta_units, need_units, Ks=Ks, patterns=patterns)
+            unit, units_ = self._delta_unit(
+                b0c, I, K, delta_units, need_units, Ks=Ks, patterns=patterns
+            )
         except ValueError as e:
             if not (delta_default and min_effect <= 0 and sampling != "power"):
                 raise
@@ -4506,7 +5480,9 @@ class Rasch:
                 stacklevel=4,
             )
             delta = 0.0
-            unit, units_ = self._delta_unit(b0c, I, K, delta_units, False, Ks=Ks, patterns=patterns)
+            unit, units_ = self._delta_unit(
+                b0c, I, K, delta_units, False, Ks=Ks, patterns=patterns
+            )
         delta_logits = delta * unit
         b_u = None
         if lam is None:
@@ -4524,21 +5500,44 @@ class Rasch:
             b_u = b_obs / rms
             shift = float((lam * b_u**2).sum())
             # bias-corrected size: the statistic's excess over its null mean, per unit of departure along b_u
-            delta_hat = float(np.sqrt(max(stat - lam.sum(), 0.0) / shift)) / unit if shift > 0 else 0.0
+            delta_hat = (
+                float(np.sqrt(max(stat - lam.sum(), 0.0) / shift)) / unit
+                if shift > 0
+                else 0.0
+            )
         else:
             delta_hat = 0.0
         # the pieces, for close-fit and power calculations at other values of delta (private)
-        setattr(self, priv, dict(stat=stat, lam=lam, b_obs=b_obs, var=var, gap=b1c - b0c, unit=unit,
-                                             units=units_, n_persons=n_persons, exact=exact, df=df))
-        effect_ok = min_effect <= 0 or (np.isfinite(delta_hat) and delta_hat >= min_effect)
+        setattr(
+            self,
+            priv,
+            dict(
+                stat=stat,
+                lam=lam,
+                b_obs=b_obs,
+                var=var,
+                gap=b1c - b0c,
+                unit=unit,
+                units=units_,
+                n_persons=n_persons,
+                exact=exact,
+                df=df,
+            ),
+        )
+        effect_ok = min_effect <= 0 or (
+            np.isfinite(delta_hat) and delta_hat >= min_effect
+        )
         out.delta_hat = delta_hat
         out.delta_units = units_
         size_rows = {"Delta-hat": delta_hat, "Units": units_}
         # the close-fit test (every test, with a tolerance): RSM is rejected only if the departure is significantly
         # larger than delta (in the observed departure's direction), overall and/or for any one item
         out.close_fit_p = None
-        p_attr, t_attr = ("close_fit_p_item", "item_close_fit") if units is None else ("close_fit_p_unit",
-                                                                                       "unit_close_fit")
+        p_attr, t_attr = (
+            ("close_fit_p_item", "item_close_fit")
+            if units is None
+            else ("close_fit_p_unit", "unit_close_fit")
+        )
         setattr(out, p_attr, None)
         setattr(out, t_attr, None)
         close_rows, p_close = {}, None
@@ -4546,16 +5545,22 @@ class Rasch:
             if exact is not None:
                 p_close = exact.p(stat, delta_logits)
             elif b_u is not None:
-                p_close = _selection.nc_weighted_chi2_sf(stat, lam, (delta_logits * b_u) ** 2)
+                p_close = _selection.nc_weighted_chi2_sf(
+                    stat, lam, (delta_logits * b_u) ** 2
+                )
             else:
                 p_close = float(p)
             out.close_fit_p = p_close
             close_rows = {"delta": delta, "p-value (close fit)": p_close}
             if delta_measure != "overall" and cov is not None:
                 if units is None:
-                    p_item, table = self._item_close_fit(b1c - b0c, cov, I, K, delta_logits, unit, names)
+                    p_item, table = self._item_close_fit(
+                        b1c - b0c, cov, I, K, delta_logits, unit, names
+                    )
                 else:
-                    p_item, table = self._unit_close_fit(b1c - b0c, cov, Ks, delta_logits, unit, units)
+                    p_item, table = self._unit_close_fit(
+                        b1c - b0c, cov, Ks, delta_logits, unit, units
+                    )
                 setattr(out, p_attr, p_item)
                 setattr(out, t_attr, table)
                 close_rows[f"p-value (close fit, per {unit_name})"] = p_item
@@ -4581,34 +5586,58 @@ class Rasch:
                 # decision is the one such a study would most likely reach: PCM if, at the estimated departure, it
                 # would reject RSM with probability at least 0.5
                 if exact is not None:
-                    n_req = exact.sample_size(delta_logits, alpha, power_threshold, n_persons)
+                    n_req = exact.sample_size(
+                        delta_logits, alpha, power_threshold, n_persons
+                    )
                 elif b_u is not None:
-                    n_req = _selection.power_sample_size(lam, b_u, delta_logits, alpha, power_threshold, n_persons)
+                    n_req = _selection.power_sample_size(
+                        lam, b_u, delta_logits, alpha, power_threshold, n_persons
+                    )
                 else:
                     n_req = np.inf
-                pw = dict(delta=delta, units=units_, power_threshold=power_threshold, n=n_req, n_data=n_persons)
+                pw = dict(
+                    delta=delta,
+                    units=units_,
+                    power_threshold=power_threshold,
+                    n=n_req,
+                    n_data=n_persons,
+                )
                 if n_req < n_persons:
                     if not delta_hat > 0:
                         proj = alpha
                     elif exact is not None:
                         proj = exact.power(delta_hat * unit, alpha, n_req / n_persons)
                     elif b_u is not None:
-                        proj = _selection.close_fit_power(lam, b_u, delta_hat * unit, alpha, n_req / n_persons)
+                        proj = _selection.close_fit_power(
+                            lam, b_u, delta_hat * unit, alpha, n_req / n_persons
+                        )
                     else:
                         proj = alpha
                     preferred = big if (proj >= 0.5 and effect_ok) else small
                     pw.update(decision="projected", projected_rejection=proj)
-                    rows.update({"delta": delta, "Power n": n_req, "Projected rejection probability": proj})
+                    rows.update(
+                        {
+                            "delta": delta,
+                            "Power n": n_req,
+                            "Projected rejection probability": proj,
+                        }
+                    )
                 else:
                     pw.update(decision="full data")
-                    rows.update({"delta": delta, "Power n": n_req if np.isfinite(n_req) else np.nan})
+                    rows.update(
+                        {
+                            "delta": delta,
+                            "Power n": n_req if np.isfinite(n_req) else np.nan,
+                        }
+                    )
                 out.power = pw
             out.lr = stat
             out.df = df
             out.p = p
             out.lr_preferred = preferred
             out.lr_summary = pd.Series(
-                {**rows, **size_rows, "Preferred": preferred}, name=f"{small} vs {big} {lab}"
+                {**rows, **size_rows, "Preferred": preferred},
+                name=f"{small} vs {big} {lab}",
             )
         elif test == "AIC":
             aic_pcm, aic_rsm = 2 * pen_pcm - 2 * ll_pcm, 2 * pen_rsm - 2 * ll_rsm
@@ -4622,10 +5651,16 @@ class Rasch:
                     # likelihood: p is the relative likelihood that a likelihood ratio with the same chi-square(df)
                     # tail probability would give (a composite likelihood has no fixed scale)
                     tail = r["p"]
-                    d_aic = (float(chi2_dist.isf(tail, df)) if tail > 0 else np.inf) - 2 * df
+                    d_aic = (
+                        float(chi2_dist.isf(tail, df)) if tail > 0 else np.inf
+                    ) - 2 * df
                     gate = {"composite LR": stat, "df": df, "tail p": float(tail)}
                 rel_lik = float(np.exp(-max(d_aic, 0.0) / 2))
-                preferred = big if (d_aic > 0 and rel_lik <= alpha and close_ok and effect_ok) else small
+                preferred = (
+                    big
+                    if (d_aic > 0 and rel_lik <= alpha and close_ok and effect_ok)
+                    else small
+                )
                 # the rule is a likelihood ratio test of RSM within PCM at this level (stricter than alpha)
                 level = float(chi2_dist.sf(2 * df + 2 * np.log(1 / alpha), df))
                 out.aic_relative_likelihood = rel_lik
@@ -4635,11 +5670,14 @@ class Rasch:
                 row["Relative likelihood"] = rel_lik
                 row["Test level"] = level
             else:
-                preferred = big if (aic_pcm < aic_rsm and close_ok and effect_ok) else small
+                preferred = (
+                    big if (aic_pcm < aic_rsm and close_ok and effect_ok) else small
+                )
             out.aic_preferred = preferred
             out.aic_summary = pd.Series(
                 {**row, **close_rows, **size_rows, "Preferred": preferred},
-                name=f"{small} vs {big} AIC comparison" + (" (composite)" if route == "composite" else ""),
+                name=f"{small} vs {big} AIC comparison"
+                + (" (composite)" if route == "composite" else ""),
             )
         else:  # BIC
             lg = np.log(n_persons)
@@ -4649,8 +5687,15 @@ class Rasch:
             out.bic = {big: bic_pcm, small: bic_rsm}
             out.bic_preferred = preferred
             out.bic_summary = pd.Series(
-                {f"{big} BIC": bic_pcm, f"{small} BIC": bic_rsm, **close_rows, **size_rows, "Preferred": preferred},
-                name=f"{small} vs {big} BIC comparison" + (" (composite)" if route == "composite" else ""),
+                {
+                    f"{big} BIC": bic_pcm,
+                    f"{small} BIC": bic_rsm,
+                    **close_rows,
+                    **size_rows,
+                    "Preferred": preferred,
+                },
+                name=f"{small} vs {big} BIC comparison"
+                + (" (composite)" if route == "composite" else ""),
             )
 
     # how the departure's size weights the item x threshold combinations: 'information' (weights 1 / sampling
@@ -4660,7 +5705,8 @@ class Rasch:
 
     def _departure_size(self, r, var):
         """Size of a departure r (item x threshold cells): root mean square, unweighted or (_DELTA_WEIGHTS =
-        'information') weighted by the inverse sampling variances var of the larger model's estimates."""
+        'information') weighted by the inverse sampling variances var of the larger model's estimates.
+        """
         r = np.asarray(r, float)
         if self._DELTA_WEIGHTS == "information" and var is not None:
             v = np.asarray(var, float)
@@ -4685,9 +5731,15 @@ class Rasch:
             S = Pk @ cov[sl, sl] @ Pk
             sz = self._departure_size(c, np.diag(S))
             W = float(c @ np.linalg.pinv(S, rcond=1e-10) @ c)
-            pv.append(float(ncx2.sf(W, K - 1, W * (delta_logits / sz) ** 2)) if sz > 0 and K > 1 else 1.0)
+            pv.append(
+                float(ncx2.sf(W, K - 1, W * (delta_logits / sz) ** 2))
+                if sz > 0 and K > 1
+                else 1.0
+            )
             size.append(sz / unit)
-        table = pd.DataFrame({"Departure": size, "p-value": pv}, index=pd.Index(names, name="Item"))
+        table = pd.DataFrame(
+            {"Departure": size, "p-value": pv}, index=pd.Index(names, name="Item")
+        )
         return float(min(1.0, I * min(pv))), table
 
     def _unit_close_fit(self, gap, cov, Ks, delta_logits, unit, units):
@@ -4697,7 +5749,8 @@ class Rasch:
         as in _departure_size (in units), and a Wald statistic c' (E_u' V E_u)^+ c with the larger model's sampling
         covariance V; under 'departure = delta' along the observed direction it is noncentral chi-square(q) with
         noncentrality W (delta / size)^2, q the directions tested. Returns the Bonferroni p over the units (the
-        smallest p times their number, at most 1) and a table of each unit's departure, df and p."""
+        smallest p times their number, at most 1) and a table of each unit's departure, df and p.
+        """
         from scipy.stats import ncx2
 
         gap = np.asarray(gap, float)
@@ -4708,7 +5761,9 @@ class Rasch:
             q = int(np.linalg.matrix_rank(S, tol=1e-8 * max(np.abs(S).max(), 1e-300)))
             if q == 0:
                 continue
-            own = np.abs(Eu).sum(1) > 1e-12  # the unit's own thresholds (elsewhere the variances are rounding noise)
+            own = (
+                np.abs(Eu).sum(1) > 1e-12
+            )  # the unit's own thresholds (elsewhere the variances are rounding noise)
             sz = self._departure_size((Eu @ c)[own], np.diag(Eu @ S @ Eu.T)[own])
             W = float(c @ np.linalg.pinv(S, rcond=1e-10) @ c)
             pv = float(ncx2.sf(W, q, W * (delta_logits / sz) ** 2)) if sz > 0 else 1.0
@@ -4719,23 +5774,30 @@ class Rasch:
         return p, table
 
     @staticmethod
-    def _cml_close_fit_parts(X, K, b_rsm, b_pcm, hessian=False, Ks=None, A0=None, E=None):
+    def _cml_close_fit_parts(
+        X, K, b_rsm, b_pcm, hessian=False, Ks=None, A0=None, E=None
+    ):
         """close_fit_parts for the CML likelihood ratio test of RSM within PCM (or, with Ks, A0 and E, of any
         smaller model within a larger one; see _compare_nested): the larger model's conditional information at its
-        estimates (J = H), and the gap between the two fits, in the coordinates [A0, E] (_selection.bases)."""
+        estimates (J = H), and the gap between the two fits, in the coordinates [A0, E] (_selection.bases).
+        """
         from raschpy import _esf, _selection
 
         Xa = np.asarray(X, float)
         I = Xa.shape[1]
         Ks = [int(K)] * I if Ks is None else [int(k) for k in Ks]
         off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
-        _, _, Hs = _esf.cond_loglik(Xa, [b_pcm[off[i]:off[i + 1]] for i in range(I)], hessian=True)
+        _, _, Hs = _esf.cond_loglik(
+            Xa, [b_pcm[off[i] : off[i + 1]] for i in range(I)], hessian=True
+        )
         if A0 is None:
             A0, E = _selection.bases(I, K)
         B = np.hstack([A0, E])
         H = -(B.T @ Hs @ B)
         gap = np.linalg.lstsq(B, b_pcm - b_rsm, rcond=None)[0]
-        var = np.einsum("ij,jk,ik->i", B, _selection._pinv_sym(H), B)  # PCM's (centred) threshold variances
+        var = np.einsum(
+            "ij,jk,ik->i", B, _selection._pinv_sym(H), B
+        )  # PCM's (centred) threshold variances
         out = (*_selection.close_fit_parts(H, H, A0.shape[1], gap), var)
         return (*out, H) if hessian else out
 
@@ -4743,7 +5805,8 @@ class Rasch:
     def _delta_unit(b_rsm, I, K, delta_units, needed, Ks=None, patterns=None):
         """(logits per unit, units) for delta, min_effect and Delta-hat: 1 for 'logits'; for 'width', the median of
         RSM's category widths (the gaps between consecutive shared thresholds). If the widths are unusable (maximum
-        score 1, or disordered thresholds), an error when a unit is needed, else logits."""
+        score 1, or disordered thresholds), an error when a unit is needed, else logits.
+        """
         if delta_units not in ("logits", "width"):
             raise ValueError("delta_units must be 'logits' or 'width'.")
         if delta_units == "logits":
@@ -4756,7 +5819,11 @@ class Rasch:
             # grouped rating scales: the category widths of the smaller model's shared patterns, each pattern once
             off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
             b = np.asarray(b_rsm, float)
-            widths = np.concatenate([np.diff(b[off[i]:off[i + 1]]) for i in patterns]) if len(patterns) else np.zeros(0)
+            widths = (
+                np.concatenate([np.diff(b[off[i] : off[i + 1]]) for i in patterns])
+                if len(patterns)
+                else np.zeros(0)
+            )
             Kw = 2 if len(widths) else 1
         if Kw >= 2 and len(widths) and (widths > 0).all():
             return float(np.median(widths)), "width"
@@ -4764,18 +5831,24 @@ class Rasch:
             # several patterns: their median width, a disordered pattern among them allowed
             return float(np.median(widths)), "width"
         if needed:
-            why = ("the maximum score is 1, so there are no category widths" if Kw < 2 else
-                   f"the median category width of the smaller model's patterns is not positive (category widths "
-                   f"{np.round(widths, 2).tolist()})"
-                   if patterns is not None else
-                   f"RSM's thresholds are disordered (category widths {np.round(widths, 2).tolist()})")
+            why = (
+                "the maximum score is 1, so there are no category widths"
+                if Kw < 2
+                else (
+                    f"the median category width of the smaller model's patterns is not positive (category widths "
+                    f"{np.round(widths, 2).tolist()})"
+                    if patterns is not None
+                    else f"RSM's thresholds are disordered (category widths {np.round(widths, 2).tolist()})"
+                )
+            )
             raise ValueError(f"delta_units='width': {why}; use delta_units='logits'.")
         return 1.0, "logits"
 
     def _rcl_anchor_ok(self):
         """calibrate_anchor(fix_anchors=True) without CML: the estimates maximise a pairwise conditional
         (composite) likelihood ('cp-full-rcl', 'cpat-rcl'; SLM's Bradley-Terry 'log-lik'), so the anchors can be
-        held fixed in it (_fit_fixed_anchor_rcl). Subclasses that support it override."""
+        held fixed in it (_fit_fixed_anchor_rcl). Subclasses that support it override.
+        """
         return False
 
     def _rcl_anchor_default(self):
@@ -4801,7 +5874,8 @@ class Rasch:
 
     def _fit_fixed_anchor(self, anchors):
         """calibrate_anchor(fix_anchors=True): the CML fit (_fit_fixed_anchor_cml) or, for pairwise conditional
-        likelihood estimates, the composite fit (_fit_fixed_anchor_rcl), with the kept anchors held fixed."""
+        likelihood estimates, the composite fit (_fit_fixed_anchor_rcl), with the kept anchors held fixed.
+        """
         if getattr(self, "estimation", None) == "cml":
             self.anchor_rcl = None
             return self._fit_fixed_anchor_cml(anchors)
@@ -4886,7 +5960,9 @@ class Rasch:
             )[2]
         cov_b = A @ np.linalg.solve(-(A.T @ H @ A) + (0 if Q is None else Q), A.T)
         items, thresholds, L = decode(fit["b"])
-        cov_b = np.nan_to_num(cov_b)  # markers (unused_categories='null') are fixed: no variance
+        cov_b = np.nan_to_num(
+            cov_b
+        )  # markers (unused_categories='null') are fixed: no variance
         se = np.sqrt(np.clip(np.einsum("ip,pq,iq->i", L, cov_b, L), 0, None))
         se[items.index.isin(fixed)] = 0.0
         self.anchor_items = items
@@ -4973,8 +6049,11 @@ class Rasch:
             "their statistics to a t-distribution with Welch-Satterthwaite degrees of freedom, which is more "
             "accurate than the normal distribution (z-test): it allows for estimating the standard errors from "
             "the groups' persons, which the normal reference ignores. "
-            + ("welch=False still gives the normal (z) reference until then." if welch is False else
-               "welch=True is the default.")
+            + (
+                "welch=False still gives the normal (z) reference until then."
+                if welch is False
+                else "welch=True is the default."
+            )
             + " Drop the argument to use the t reference.",
             FutureWarning,
             stacklevel=3,
@@ -5148,7 +6227,8 @@ class Rasch:
 
     def _cml_design(self, n_thresholds):
         """The design A of the CML thresholds b = A @ theta (+ the unused-category markers): the fit's
-        after unused_categories='null', else the model's basis (RSM's, or a zero-sum basis)."""
+        after unused_categories='null', else the model's basis (RSM's, or a zero-sum basis).
+        """
         from raschpy import _rcl
 
         if getattr(self, "_cml_marked", None) is not None:
@@ -5160,14 +6240,16 @@ class Rasch:
     def _person_score_bounds(self, df):
         """Each person's lowest and highest possible total over the items they responded to in df (from
         _score_bounds: 0 and each item's maximum score, or after calibrate(unused_categories='null') its
-        lowest and highest used category). Persons at either bound have extreme scores."""
+        lowest and highest used category). Persons at either bound have extreme scores.
+        """
         lo, hi = self._score_bounds(list(df.columns))
         obs = df.notna().astype(float)
         return obs.mul(lo, axis=1).sum(axis=1), obs.mul(hi, axis=1).sum(axis=1)
 
     def _score_bounds(self, items):
         """(lowest, highest) possible score of each item (pandas series): 0 and its maximum score, or
-        after calibrate(unused_categories='null') its lowest and highest used category."""
+        after calibrate(unused_categories='null') its lowest and highest used category.
+        """
         hi = self._cml_max_scores(list(items))
         lo = np.zeros(len(hi))
         used = (
@@ -5184,7 +6266,9 @@ class Rasch:
         return pd.Series(lo, index=list(items)), pd.Series(hi, index=list(items))
 
     @staticmethod
-    def _check_unused_categories(unused_categories, estimation, allowed=("drop", "null")):
+    def _check_unused_categories(
+        unused_categories, estimation, allowed=("drop", "null")
+    ):
         """calibrate(unused_categories=...) (PCM, RSM): one of allowed ('drop', 'null', and for PCM
         'ridge'); all but 'drop' with CML only."""
         if unused_categories not in allowed:
@@ -5199,7 +6283,15 @@ class Rasch:
             )
 
     # set by a caller for the fit it is about to run (global_fit()'s subsets, bootstrap resamples)
-    _KEEP_ON_REFIT = frozenset({"_pre_fit_attrs", "_cml_fixed_hessian", "_cml_unused_fit", "_call_log", "derived"})
+    _KEEP_ON_REFIT = frozenset(
+        {
+            "_pre_fit_attrs",
+            "_cml_fixed_hessian",
+            "_cml_unused_fit",
+            "_call_log",
+            "derived",
+        }
+    )
 
     def _clear_fit_results(self):
         """
@@ -5300,11 +6392,20 @@ class Rasch:
 
         mu, sd, z, p = _esf.restscore_p(np.asarray(g_obs, float), sims, p_method)
         tab = pd.DataFrame(
-            {"Observed gamma": g_obs, "Expected gamma": g_exp, "SE": g_se, "Simulated mean": mu,
-             "Simulated SD": sd, "z": z, "p": p},
+            {
+                "Observed gamma": g_obs,
+                "Expected gamma": g_exp,
+                "SE": g_se,
+                "Simulated mean": mu,
+                "Simulated SD": sd,
+                "z": z,
+                "p": p,
+            },
             index=labels,
         )
-        tab["p (BH)"] = self._bh_correction(tab["p"].fillna(1.0)).where(tab["p"].notna())
+        tab["p (BH)"] = self._bh_correction(tab["p"].fillna(1.0)).where(
+            tab["p"].notna()
+        )
         return tab
 
     @staticmethod
@@ -5315,8 +6416,11 @@ class Rasch:
         response)."""
         from raschpy import _esf
 
-        mom = _esf.conditional_moments(X, thresholds, prepared=prepared) if prepared is not None else \
-            _esf.conditional_moments(X, thresholds)
+        mom = (
+            _esf.conditional_moments(X, thresholds, prepared=prepared)
+            if prepared is not None
+            else _esf.conditional_moments(X, thresholds)
+        )
         V = np.where(mom["V"] > COND_VAR_ZERO, mom["V"], np.nan)
         R2 = np.where(np.isnan(V) | np.isnan(X), np.nan, (X - mom["E"]) ** 2)
         num, den = np.nansum(R2, 1), np.nansum(V, 1)
@@ -5329,7 +6433,10 @@ class Rasch:
         responses keep the model SE."""
         names = list(self.item_names)
         X = np.array(self.responses.loc[:, names], dtype=np.float64)
-        cinf = pd.Series(self._conditional_infit(X, self._cml_threshold_list(names)), index=self.responses.index)
+        cinf = pd.Series(
+            self._conditional_infit(X, self._cml_threshold_list(names)),
+            index=self.responses.index,
+        )
         self.person_infit_conditional = cinf.rename("Conditional infit MS")
         return csem * np.sqrt(cinf.reindex(csem.index).fillna(1.0))
 
@@ -5346,8 +6453,14 @@ class Rasch:
             setattr(self, f"person_reliability{suffix}", g**2 / (1 + g**2))
 
     def _apply_conditional_fit(
-        self, samples=1000, seed=None, bootstrap_samples=None, q1_groups=None,
-        q1_overall_samples=99, q1_overall_exceedances=10, restscore_p_method="studentised",
+        self,
+        samples=1000,
+        seed=None,
+        bootstrap_samples=None,
+        q1_groups=None,
+        q1_overall_samples=99,
+        q1_overall_exceedances=10,
+        restscore_p_method="studentised",
     ):
         """
         fit_statistics(conditional=True): replace the expected scores, variances and fourth central moments
@@ -5424,7 +6537,12 @@ class Rasch:
             g_exp.append(_esf.gk_gamma(mom["tables"][i])[0])
         Ks = [int(k) for k in self._cml_max_scores(names)]
         sims = _esf.restscore_monte_carlo(
-            X, sim_thr, Ks, np.arange(len(names)), int(samples), self._restscore_rng(seed)
+            X,
+            sim_thr,
+            Ks,
+            np.arange(len(names)),
+            int(samples),
+            self._restscore_rng(seed),
         )
         self.item_restscore_table = self._restscore_table(
             g_obs, g_exp, g_se, sims, names, restscore_p_method
@@ -5433,7 +6551,13 @@ class Rasch:
         self._q1_labels = self._q1_group_labels(mom["V"], q1_groups)
         self._set_q1_tables(X, mom["E"], mom["V"], self._q1_labels, names)
         self._set_q1_overall(
-            X, names, self._q1_labels, q1_overall_samples, q1_overall_exceedances, seed, sim_thr
+            X,
+            names,
+            self._q1_labels,
+            q1_overall_samples,
+            q1_overall_exceedances,
+            seed,
+            sim_thr,
         )
         # conditional person fit: probability of a pattern no more likely than the person's, given total
         pv = _esf.person_pattern_pvalues(
@@ -5447,7 +6571,9 @@ class Rasch:
         self.item_fit_bootstrap = self.q3_bootstrap = None
         self.residual_contrast_bootstrap = None
         if bootstrap_samples:
-            self._conditional_fit_bootstrap(X, names, int(bootstrap_samples), seed, sim_thr)
+            self._conditional_fit_bootstrap(
+                X, names, int(bootstrap_samples), seed, sim_thr
+            )
 
     Q1_MIN_GROUP = 30  # smallest ability group for the conditional item chi-square (Q1)
 
@@ -5525,7 +6651,9 @@ class Rasch:
         contributes = (np.isfinite(V) & (V > COND_VAR_ZERO)).any(axis=1)
         lo, hi = self._person_score_bounds(self.responses.loc[:, list(self.item_names)])
         tot = self.responses.loc[:, list(self.item_names)].sum(axis=1)
-        contributes &= ((tot > lo) & (tot < hi)).to_numpy()  # extreme: no variance given the total
+        contributes &= (
+            (tot > lo) & (tot < hi)
+        ).to_numpy()  # extreme: no variance given the total
         if q1_groups is None or np.isscalar(q1_groups):
             loc = self.persons.reindex(self.responses.index).to_numpy(float)
             loc = np.where(contributes, loc, np.nan)
@@ -5543,7 +6671,12 @@ class Rasch:
         return np.where(contributes, codes, -1)
 
     def local_dependence_gamma(
-        self, alpha=0.05, p_method="permutation", samples=1000, seed=None, correction="bh"
+        self,
+        alpha=0.05,
+        p_method="permutation",
+        samples=1000,
+        seed=None,
+        correction="bh",
     ):
         """
         Partial gamma tests of local dependence for every ordered item pair (Kreiner & Christensen, 2004):
@@ -5668,7 +6801,9 @@ class Rasch:
                 rows.append((names[i], names[j], g, z, p))
         tab = pd.DataFrame(rows, columns=["Item", "Paired item", "Gamma", "z", "p"])
         if correction == "bh":
-            tab["p (BH)"] = self._bh_correction(tab["p"].fillna(1.0)).where(tab["p"].notna())
+            tab["p (BH)"] = self._bh_correction(tab["p"].fillna(1.0)).where(
+                tab["p"].notna()
+            )
             adjusted = tab["p (BH)"]
         elif correction == "bonferroni":
             tab["p (Bonferroni)"] = (tab["p"] * tab["p"].notna().sum()).clip(upper=1.0)
@@ -5769,7 +6904,9 @@ class Rasch:
             name="Targeting",
         )
         est = pp["estimates"]
-        est = np.where(np.isfinite(lg_full), est, np.nan)  # totals that cannot occur: no estimate
+        est = np.where(
+            np.isfinite(lg_full), est, np.nan
+        )  # totals that cannot occur: no estimate
         th = np.arange(grid[0], grid[1] + grid[2] / 2, grid[2])
         P = _esf.score_distribution(lg_full, th)
         _, info, _ = _esf.score_moments(lg_full, th)
@@ -5868,7 +7005,9 @@ class Rasch:
         """
         kw = {k: dict(v) for k, v in (test_kwargs or {}).items()}
         cml = getattr(self, "estimation", None) == "cml"
-        composite = getattr(self, "estimation", None) == "cp-full-rcl"  # Andersen's test, not Martin-Lof's
+        composite = (
+            getattr(self, "estimation", None) == "cp-full-rcl"
+        )  # Andersen's test, not Martin-Lof's
         if run_all_tests:
             if not getattr(self, "fit_conditional", False):
                 self.fit_statistics(conditional=True, **kw.get("fit_statistics", {}))
@@ -5903,7 +7042,11 @@ class Rasch:
             else None
         )
         if q1o is not None:
-            kind = "ability groups" if getattr(self, "_q1_ranges", None) is not None else "groups"
+            kind = (
+                "ability groups"
+                if getattr(self, "_q1_ranges", None) is not None
+                else "groups"
+            )
             for level, r in q1o.iterrows():
                 row(
                     fit,
@@ -6273,7 +7416,11 @@ class Rasch:
         ]
         leg = ax.get_legend()
         # legend_handles from matplotlib 3.7 (legendHandles before; removed in 3.9)
-        handles = list(getattr(leg, "legend_handles", None) or leg.legendHandles) if leg else []
+        handles = (
+            list(getattr(leg, "legend_handles", None) or leg.legendHandles)
+            if leg
+            else []
+        )
         labels = (
             [t.get_text() for t in ax.get_legend().get_texts()]
             if ax.get_legend()
@@ -6382,7 +7529,8 @@ class Rasch:
         mom = _esf.conditional_moments(X, thr, prepared=prep, probs=True)
         I = len(thr)
         out = {
-            "item scores": (I - 1) / I
+            "item scores": (I - 1)
+            / I
             * Rasch._q1_statistics(X, mom["E"], mom["V"], labels)["q1"].sum()
         }
         Ks = [len(t) for t in thr]
@@ -6392,18 +7540,28 @@ class Rasch:
             for i, K in enumerate(Ks):
                 Pi = mom["P"][:, i, : K + 1]
                 ok = np.isfinite(Pi).all(axis=1) & ~np.isnan(X[:, i]) & (labels >= 0)
-                tail = np.cumsum(Pi[ok][:, ::-1], axis=1)[:, ::-1][:, 1:]  # P(X_i >= k | total)
+                tail = np.cumsum(Pi[ok][:, ::-1], axis=1)[:, ::-1][
+                    :, 1:
+                ]  # P(X_i >= k | total)
                 hit = (X[ok, i][:, None] >= np.arange(1, K + 1)[None, :]).astype(float)
                 lab = labels[ok]
                 for g in range(G):
                     sel = lab == g
                     d = (hit[sel] - tail[sel]).sum(0)
                     v = (tail[sel] * (1 - tail[sel])).sum(0)
-                    total += float(np.sum(np.where(v > COND_VAR_ZERO, d**2 / np.where(v > 0, v, 1.0), 0.0)))
+                    total += float(
+                        np.sum(
+                            np.where(
+                                v > COND_VAR_ZERO, d**2 / np.where(v > 0, v, 1.0), 0.0
+                            )
+                        )
+                    )
             out["thresholds"] = total
         return out
 
-    def _set_q1_overall(self, X, names, labels, samples, exceedances, seed, sim_thr=None):
+    def _set_q1_overall(
+        self, X, names, labels, samples, exceedances, seed, sim_thr=None
+    ):
         """
         item_q1_overall for fit_statistics(conditional=True): the overall Q1 (_q1_overall_statistics) at
         the fitted estimates, with Monte Carlo p-values: datasets simulated at sim_thr (_conditional_null;
@@ -6419,9 +7577,17 @@ class Rasch:
             self.item_q1_overall = None
             return
         n_groups = len(np.unique(labels[labels >= 0]))
-        if n_groups < 2:  # no comparison between groups: no statistic (warned in _set_q1_tables)
+        if (
+            n_groups < 2
+        ):  # no comparison between groups: no statistic (warned in _set_q1_tables)
             self.item_q1_overall = pd.DataFrame(
-                {"Statistic": np.nan, "p": np.nan, "Samples": 0, "Samples skipped": 0, "Groups": n_groups},
+                {
+                    "Statistic": np.nan,
+                    "p": np.nan,
+                    "Samples": 0,
+                    "Samples skipped": 0,
+                    "Groups": n_groups,
+                },
                 index=["item scores"],
             )
             return
@@ -6442,7 +7608,9 @@ class Rasch:
         at = {k: None for k in obs}
         used = skipped = 0
         for _ in _progress.track(
-            range(int(samples)), "Overall Q1 Monte Carlo p-value", unit="samples",
+            range(int(samples)),
+            "Overall Q1 Monte Carlo p-value",
+            unit="samples",
             alternative="q1_overall_samples=None leaves the overall Q1 out.",
         ):
             Y = _esf.sample_given_totals(X, sim_thr, rng)
@@ -6458,7 +7626,9 @@ class Rasch:
                 skipped += 1  # an item without an estimate in this dataset
                 continue
             used += 1
-            sim = self._q1_overall_statistics(Y, m._cml_threshold_list(names), labels, prep)
+            sim = self._q1_overall_statistics(
+                Y, m._cml_threshold_list(names), labels, prep
+            )
             for k, T in obs.items():
                 if at[k] is None:
                     exceed[k] += sim[k] >= T - 1e-9 * max(1.0, abs(T))
@@ -6482,7 +7652,9 @@ class Rasch:
             else:
                 p = (1 + exceed[k]) / (1 + used)
             rows[k] = {"Statistic": T, "p": p, "Samples": at[k] or used}
-        tab = pd.DataFrame(rows).T.astype({"Statistic": float, "p": float, "Samples": int})
+        tab = pd.DataFrame(rows).T.astype(
+            {"Statistic": float, "p": float, "Samples": int}
+        )
         tab["Samples skipped"] = skipped
         tab["Groups"] = int(labels.max()) + 1
         self.item_q1_overall = tab
@@ -6512,7 +7684,12 @@ class Rasch:
                 var = self._corrected_group_variances(
                     X, self._cml_threshold_list(names), labels, G, A, Phi
                 )
-        except (ValueError, np.linalg.LinAlgError, MemoryError, _rcl.SandwichTooLarge) as ex:
+        except (
+            ValueError,
+            np.linalg.LinAlgError,
+            MemoryError,
+            _rcl.SandwichTooLarge,
+        ) as ex:
             var = None
             warnings.warn(
                 f"item_q1_groups: the z statistics do not allow for the estimation of the item "
@@ -6607,17 +7784,27 @@ class Rasch:
         tot = np.where(obs, X, 0).sum(1)
         Xk = X[(tot > 0) & (tot < (obs * K).sum(1))]
         finite = [bool(np.all(np.isfinite(t))) for t in thr]
-        warned = getattr(self, "_unused_warned", set())  # named by an earlier warning (PCM, RSM)
+        warned = getattr(
+            self, "_unused_warned", set()
+        )  # named by an earlier warning (PCM, RSM)
         if self._SHARED_THRESHOLDS:
             if not all(finite):
                 return
-            cats = [k for k in range(int(K.max()) + 1) if not np.any(Xk == k) and k not in warned]
+            cats = [
+                k
+                for k in range(int(K.max()) + 1)
+                if not np.any(Xk == k) and k not in warned
+            ]
             if not cats:
                 return
-            what = (f"score categor{'ies' if len(cats) > 1 else 'y'} "
-                    f"{', '.join(map(str, cats))} on any item")
-            fix = ("collapse the unused categories, or use estimation='cml' with "
-                   "unused_categories='null', which gives an unused category probability zero")
+            what = (
+                f"score categor{'ies' if len(cats) > 1 else 'y'} "
+                f"{', '.join(map(str, cats))} on any item"
+            )
+            fix = (
+                "collapse the unused categories, or use estimation='cml' with "
+                "unused_categories='null', which gives an unused category probability zero"
+            )
         else:
             unused = [
                 (n, k)
@@ -6629,11 +7816,16 @@ class Rasch:
             if not unused:
                 return
             listed = ", ".join(f"{n} ({k})" for n, k in unused[:5])
-            what = (f"{len(unused)} item score categor{'ies' if len(unused) > 1 else 'y'} "
-                    f"(item (category)): {listed}{', ...' if len(unused) > 5 else ''}")
-            fix = ("remove those items" if int(K.max()) == 1 else
-                   "collapse the unused categories, or use estimation='cml' with "
-                   "unused_categories='null', which gives an unused category probability zero")
+            what = (
+                f"{len(unused)} item score categor{'ies' if len(unused) > 1 else 'y'} "
+                f"(item (category)): {listed}{', ...' if len(unused) > 5 else ''}"
+            )
+            fix = (
+                "remove those items"
+                if int(K.max()) == 1
+                else "collapse the unused categories, or use estimation='cml' with "
+                "unused_categories='null', which gives an unused category probability zero"
+            )
         warnings.warn(
             f"fit_statistics(conditional=True): no person with a non-extreme total used {what}. The "
             f"thresholds next to an unused category are set by the smoothing or the ridge, not the data, so "
@@ -6830,7 +8022,9 @@ class Rasch:
             self._cml_hessian = H
         return H
 
-    def _cml_drop_items(self, Ks, per_item_categories=True, keep_unused=False, screen=None):
+    def _cml_drop_items(
+        self, Ks, per_item_categories=True, keep_unused=False, screen=None
+    ):
         """
         Before a CML fit (SLM, PCM, RSM): remove the items whose CML estimates
         do not exist (_esf.screen_items), with one UserWarning. They go to
@@ -6850,7 +8044,9 @@ class Rasch:
         out = (
             screen(X, Ks)
             if screen is not None
-            else _esf.screen_items(X, Ks, per_item_categories=per_item_categories, keep_unused=keep_unused)
+            else _esf.screen_items(
+                X, Ks, per_item_categories=per_item_categories, keep_unused=keep_unused
+            )
         )
         keep, reasons = out[0], out[1]
         self._cml_used = (
@@ -6913,16 +8109,18 @@ class Rasch:
         from the persons' responses; as the tests on them). None if interval is None."""
         if interval is None:
             return None
-        return float(t_dist.ppf(0.5 + interval / 2, max(int(self.no_of_persons) - 1, 1)))
+        return float(
+            t_dist.ppf(0.5 + interval / 2, max(int(self.no_of_persons) - 1, 1))
+        )
 
     def _set_se_correction(self, se_correction, se_method):
         """Validate std_errors(se_correction=) and record the correction applied: se_correction for the sandwich,
         else None (the Hessian and the bootstrap take none)."""
         if se_correction not in ("kauermann-carroll", None):
-            raise ValueError(f"se_correction must be 'kauermann-carroll' or None, got {se_correction!r}.")
-        self.se_correction = (
-            se_correction if se_method == "sandwich" else None
-        )
+            raise ValueError(
+                f"se_correction must be 'kauermann-carroll' or None, got {se_correction!r}."
+            )
+        self.se_correction = se_correction if se_method == "sandwich" else None
 
     def _resolve_se_method(self, se_method):
         """
@@ -6937,7 +8135,10 @@ class Rasch:
             if se_method is None:
                 return "sandwich"
             return se_method
-        if est in ("cp-full-rcl", "cpat-rcl"):  # PCM: the composite likelihood's sandwich (no Hessian covariance)
+        if est in (
+            "cp-full-rcl",
+            "cpat-rcl",
+        ):  # PCM: the composite likelihood's sandwich (no Hessian covariance)
             if se_method == "hessian":
                 raise ValueError(
                     f"se_method='hessian' is the covariance of estimation='cml'; for {est!r} use "
@@ -7014,9 +8215,11 @@ class Rasch:
             # shared pattern once) free, less their common shift
             cn = [names[c] for c in common]
             kept = {g: [n for n in v if n in set(cn)] for g, v in groups.items()}
-            D = type(pooled)._scale_group_design(cn, [Ks[c] for c in common], {g: v for g, v in kept.items() if v})
+            D = type(pooled)._scale_group_design(
+                cn, [Ks[c] for c in common], {g: v for g, v in kept.items() if v}
+            )
             S = np.zeros((sum(Ka), D.shape[1]))
-            S[off[-1]:, :] = D
+            S[off[-1] :, :] = D
             A1 = np.hstack([A0a, S])
             df_full = D.shape[1]
         else:
@@ -7056,7 +8259,9 @@ class Rasch:
         Ks = [int(k) for k in self._cml_max_scores(names)]
         return resp.to_numpy(dtype=float), names, Ks, resp.index.isin(focal_idx)
 
-    def _composite_dif(self, X, names, Ks, focal, tested, scope="item", cpat=False, h0=None, free=()):
+    def _composite_dif(
+        self, X, names, Ks, focal, tested, scope="item", cpat=False, h0=None, free=()
+    ):
         """
         dif_test()'s likelihood ratio tests for 'cp-full-rcl' and 'cpat-rcl' estimates: a composite likelihood
         ratio between nested fits of the pairwise conditional likelihood (_rcl.pcm_comparisons, CPAT's patterns
@@ -7080,18 +8285,24 @@ class Rasch:
         A0 = self._composite_dif_free_design(list(names), Ks)
         Pb = self._composite_dif_penalty(list(names), Ks)
         fidx = [list(names).index(n) for n in free]
-        idx = [list(names).index(n) for n in tested] + fidx  # added columns: the tested items, then the free ones
+        idx = [
+            list(names).index(n) for n in tested
+        ] + fidx  # added columns: the tested items, then the free ones
         nt = len(tested)
         off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
         Xa = np.hstack([X, np.full((len(X), len(idx)), np.nan)])
-        Xa[np.ix_(focal, np.arange(X.shape[1], X.shape[1] + len(idx)))] = X[np.ix_(focal, idx)]
+        Xa[np.ix_(focal, np.arange(X.shape[1], X.shape[1] + len(idx)))] = X[
+            np.ix_(focal, idx)
+        ]
         Xa[np.ix_(focal, idx)] = np.nan
         Ka = Ks + [Ks[i] for i in idx]
         rows = np.concatenate([np.arange(off[i], off[i + 1]) for i in idx])
         A0a = np.vstack([A0, A0[rows]])
         n_dup, p0 = len(rows), A0.shape[0]
 
-        def shifts(cols):  # a location-shift column per added item in cols (positions among the added items)
+        def shifts(
+            cols,
+        ):  # a location-shift column per added item in cols (positions among the added items)
             S = np.zeros((n_dup, len(cols)))
             start = np.concatenate([[0], np.cumsum([Ks[i] for i in idx])]).astype(int)
             for j, c in enumerate(cols):
@@ -7103,11 +8314,16 @@ class Rasch:
             if nt > 1 and not fidx:
                 St = St @ _rcl.zero_sum_basis(nt)
         else:
-            Dt = self._composite_dif_free_design([names[i] for i in idx[:nt]], [Ks[i] for i in idx[:nt]])
+            Dt = self._composite_dif_free_design(
+                [names[i] for i in idx[:nt]], [Ks[i] for i in idx[:nt]]
+            )
             St = np.zeros((n_dup, Dt.shape[1]))
             St[: Dt.shape[0]] = Dt
         Sf = shifts(range(nt, len(idx)))
-        pad = lambda S: np.vstack([np.zeros((p0, S.shape[1])), S])
+
+        def pad(S):
+            return np.vstack([np.zeros((p0, S.shape[1])), S])
+
         A0f = np.hstack([A0a, pad(Sf)])  # H0: the free items' shifts only
         A1 = np.hstack([A0f, pad(St)])
         Pa = None
@@ -7121,10 +8337,26 @@ class Rasch:
             else:
                 f0 = _rcl.fit_pcm(X, Ks, np.zeros(sum(Ks)), Pb, cpat=cpat, A=A0)
             # kept by item: the thresholds, and each free item's focal thresholds (H0's own layout varies by item)
-            astart = np.concatenate([[0], np.cumsum([Ks[i] for i in idx])]).astype(int) + p0
-            h0 = dict(b=f0["b"][:p0], converged=f0["converged"],
-                      dup={names[i]: f0["b"][astart[j]:astart[j + 1]] for j, i in enumerate(idx) if j >= nt} if fidx else {})
-        b0a = np.concatenate([h0["b"]] + [h0["dup"].get(names[i], h0["b"][off[i]:off[i + 1]]) for i in idx])
+            astart = (
+                np.concatenate([[0], np.cumsum([Ks[i] for i in idx])]).astype(int) + p0
+            )
+            h0 = dict(
+                b=f0["b"][:p0],
+                converged=f0["converged"],
+                dup=(
+                    {
+                        names[i]: f0["b"][astart[j] : astart[j + 1]]
+                        for j, i in enumerate(idx)
+                        if j >= nt
+                    }
+                    if fidx
+                    else {}
+                ),
+            )
+        b0a = np.concatenate(
+            [h0["b"]]
+            + [h0["dup"].get(names[i], h0["b"][off[i] : off[i + 1]]) for i in idx]
+        )
         f1 = _rcl.fit_pcm(Xa, Ka, b0a, Pa, cpat=cpat, A=A1)
         cl1 = _selection._ll(D, t, u, f1["b"])
         cl0 = _selection._ll(D, t, u, b0a)
@@ -7132,8 +8364,13 @@ class Rasch:
         Sc = _rcl.pcm_person_scores(Xa, Ka, f1["b"], cpat) @ A1
         J = np.cov(Sc, rowvar=False) * len(Xa)
         res = _selection.composite_lr_core(2.0 * (cl1 - cl0), H, J, A0f.shape[1])
-        return dict(lr=res["statistic"], df=res["df"], p=res["p"], h0=h0,
-                    converged=bool(h0["converged"] and f1["converged"]))
+        return dict(
+            lr=res["statistic"],
+            df=res["df"],
+            p=res["p"],
+            h0=h0,
+            converged=bool(h0["converged"] and f1["converged"]),
+        )
 
     @staticmethod
     def _conditional_dif_item(pooled, focal_idx, item, free):
@@ -7155,10 +8392,14 @@ class Rasch:
         A0 = pooled._cml_design(len(b0))
         X = np.array(pooled.responses.loc[:, names], dtype=np.float64)
         foc = pooled.responses.index.isin(focal_idx)
-        idx = [names.index(item)] + [names.index(c) for c in free if c in names and c != item]
+        idx = [names.index(item)] + [
+            names.index(c) for c in free if c in names and c != item
+        ]
         off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
         Xa = np.hstack([X, np.full((len(X), len(idx)), np.nan)])
-        Xa[np.ix_(foc, np.arange(X.shape[1], X.shape[1] + len(idx)))] = X[np.ix_(foc, idx)]
+        Xa[np.ix_(foc, np.arange(X.shape[1], X.shape[1] + len(idx)))] = X[
+            np.ix_(foc, idx)
+        ]
         Xa[np.ix_(foc, idx)] = np.nan
         rows = np.concatenate([np.arange(off[i], off[i + 1]) for i in idx])
         A0a, b0a = np.vstack([A0, A0[rows]]), np.concatenate([b0, b0[rows]])
@@ -7299,7 +8540,11 @@ class Rasch:
                 stacklevel=3,
             )
 
-        split = [i for i, r in getattr(self, "resolved_items", {}).items() if r["covariate"] == covariate]
+        split = [
+            i
+            for i, r in getattr(self, "resolved_items", {}).items()
+            if r["covariate"] == covariate
+        ]
         self.dif_resolved_items = split
         if split:
             warnings.warn(
@@ -8306,7 +9551,13 @@ class Rasch:
     # ------------------------------------------------------------------
 
     _GLOBAL_FIT_METHODS = ("wald", "andersen", "martin-lof")
-    _GLOBAL_FIT_SPLITS = ("score", "score_groups", "person_location", "random", "exogenous")
+    _GLOBAL_FIT_SPLITS = (
+        "score",
+        "score_groups",
+        "person_location",
+        "random",
+        "exogenous",
+    )
 
     def _global_fit_groups(self, split, covariate, seed, split_prop=0.5, max_groups=2):
         """
@@ -8523,8 +9774,12 @@ class Rasch:
                 return H
 
             H_A, H_B, H_all = (observed_hessian(m) for m in (fA, fB, f))
-            for _ in _progress.track(range(no_of_samples), "Martin-Lof Monte Carlo p-value", unit="samples",
-                                     alternative="p_method='chi2' takes seconds."):
+            for _ in _progress.track(
+                range(no_of_samples),
+                "Martin-Lof Monte Carlo p-value",
+                unit="samples",
+                alternative="p_method='chi2' takes seconds.",
+            ):
                 sim = _esf.sample_given_totals(resp.to_numpy(dtype=float), thr, rng)
                 clone.responses = pd.DataFrame(
                     sim, index=resp.index, columns=resp.columns
@@ -8621,7 +9876,9 @@ class Rasch:
         which persons contribute); the pooled model is fitted to the persons
         of the two groups only.
         """
-        groups = self._global_fit_groups(split, covariate, seed, split_prop, max_groups=np.inf)
+        groups = self._global_fit_groups(
+            split, covariate, seed, split_prop, max_groups=np.inf
+        )
         names = list(groups)
         common = [
             c
@@ -8670,15 +9927,24 @@ class Rasch:
             # RSM with p_method=None: a fit that needed the unused-category width ridge makes the chi-square
             # p-value conservative, so Monte Carlo then
             ridge_used = any(
-                getattr(m, "_cml_penalty", None) is not None for m in [*fitted.values(), pooled]
+                getattr(m, "_cml_penalty", None) is not None
+                for m in [*fitted.values(), pooled]
             )
             p_method = "monte-carlo" if ridge_used else "chi2"
             if ridge_used and mc_exceedances is None:
                 mc_exceedances = 10
         if p_method == "monte-carlo":
             p, used, skipped, stopped = self._andersen_monte_carlo(
-                LR, groups, names, common, both, fitted, pooled,
-                no_of_samples, seed, mc_exceedances,
+                LR,
+                groups,
+                names,
+                common,
+                both,
+                fitted,
+                pooled,
+                no_of_samples,
+                seed,
+                mc_exceedances,
             )
         excluded = [c for c in self.item_names if c not in common]
         self.global_fit_table = None
@@ -8742,7 +10008,17 @@ class Rasch:
         return self.global_fit_summary
 
     def _andersen_monte_carlo(
-        self, LR, groups, names, items, both, fitted, pooled, no_of_samples, seed, mc_exceedances
+        self,
+        LR,
+        groups,
+        names,
+        items,
+        both,
+        fitted,
+        pooled,
+        no_of_samples,
+        seed,
+        mc_exceedances,
     ):
         """
         global_fit(method='andersen', p_method='monte-carlo'): datasets simulated from the pooled CML
@@ -8761,14 +10037,20 @@ class Rasch:
         hess = {n: getattr(fitted[n], "_cml_hessian", None) for n in names}
         h0 = getattr(pooled, "_cml_hessian", None)
         exceed, used, skipped, stopped = 0, 0, 0, False
-        for _ in _progress.track(range(no_of_samples), "Andersen LR Monte Carlo p-value", unit="samples",
-                                 alternative="mc_exceedances= stops early once the p-value is clearly large; "
-                                 "p_method='chi2' takes seconds."):
+        for _ in _progress.track(
+            range(no_of_samples),
+            "Andersen LR Monte Carlo p-value",
+            unit="samples",
+            alternative="mc_exceedances= stops early once the p-value is clearly large; "
+            "p_method='chi2' takes seconds.",
+        ):
             sim = _esf.sample_given_totals(resp.to_numpy(dtype=float), thr, rng)
             clone.responses = pd.DataFrame(sim, index=resp.index, columns=resp.columns)
             try:
                 fits = [
-                    clone._global_fit_subset(groups[n], items=items, cml_hessian=hess[n])
+                    clone._global_fit_subset(
+                        groups[n], items=items, cml_hessian=hess[n]
+                    )
                     for n in names
                 ]
                 f0 = clone._global_fit_subset(both, items=items, cml_hessian=h0)
@@ -8797,7 +10079,8 @@ class Rasch:
 
     def _composite_layout(self, items):
         """global_fit(method='andersen') under 'cp-full-rcl': (maximum scores, free directions in the stacked
-        uncentred thresholds, a function stacking a fit's uncentred thresholds) for these items."""
+        uncentred thresholds, a function stacking a fit's uncentred thresholds) for these items.
+        """
         from raschpy import _rcl, _selection
         from raschpy.pcm import PCM
         from raschpy.rsm import RSM
@@ -8805,17 +10088,27 @@ class Rasch:
         I = len(items)
         if isinstance(self, RSM):
             K = int(self.max_score)
-            return [K] * I, _selection.bases(I, K)[0], lambda m: self._stacked(rsm=m, names=items, K=K)
+            return (
+                [K] * I,
+                _selection.bases(I, K)[0],
+                lambda m: self._stacked(rsm=m, names=items, K=K),
+            )
         if isinstance(self, PCM):
             Ks = [int(k) for k in self.max_score_vector.loc[items]]
             groups = getattr(self, "scale_groups", None)
             if groups:  # grouped rating scales: the free directions of their design
                 kept = {g: [n for n in v if n in items] for g, v in groups.items()}
-                Bm = PCM._scale_group_design(list(items), Ks, {g: v for g, v in kept.items() if v})
+                Bm = PCM._scale_group_design(
+                    list(items), Ks, {g: v for g, v in kept.items() if v}
+                )
             else:
                 Bm = _rcl.zero_sum_basis(sum(Ks))
             return Ks, Bm, lambda m: self._stacked(pcm=m, names=items)
-        return [1] * I, _rcl.zero_sum_basis(I), lambda m: m.items.reindex(items).to_numpy(float)
+        return (
+            [1] * I,
+            _rcl.zero_sum_basis(I),
+            lambda m: m.items.reindex(items).to_numpy(float),
+        )
 
     def _composite_fits(self, src, groups, names, both, items):
         """The pooled and group 'cp-full-rcl' fits of src's responses: the pooled fit with the object's
@@ -8827,10 +10120,20 @@ class Rasch:
         pooled = src._global_fit_subset(both, items=items)
         if ridged:
             src.ridge = getattr(pooled, "ridge", None)
-        return pooled, {n: src._global_fit_subset(groups[n], items=items) for n in names}
+        return pooled, {
+            n: src._global_fit_subset(groups[n], items=items) for n in names
+        }
 
     def _composite_andersen(
-        self, split, covariate, seed, split_prop, alpha, p_method, no_of_samples, mc_exceedances
+        self,
+        split,
+        covariate,
+        seed,
+        split_prop,
+        alpha,
+        p_method,
+        no_of_samples,
+        mc_exceedances,
     ):
         """
         global_fit(method='andersen') for 'cp-full-rcl' estimates: Andersen's test on the pairwise
@@ -8841,7 +10144,9 @@ class Rasch:
         """
         from raschpy import _esf, _selection
 
-        groups = self._global_fit_groups(split, covariate, seed, split_prop, max_groups=np.inf)
+        groups = self._global_fit_groups(
+            split, covariate, seed, split_prop, max_groups=np.inf
+        )
         names = list(groups)
         both = groups[names[0]].append([groups[n] for n in names[1:]])
         work = copy.copy(self)
@@ -8852,7 +10157,11 @@ class Rasch:
         ]
         while len(common) >= 2:
             pooled, fitted = self._composite_fits(work, groups, names, both, common)
-            kept = [c for c in common if all(c in m.item_names for m in [pooled, *fitted.values()])]
+            kept = [
+                c
+                for c in common
+                if all(c in m.item_names for m in [pooled, *fitted.values()])
+            ]
             if kept == common:
                 break
             common = kept
@@ -8880,17 +10189,25 @@ class Rasch:
             X0 = resp.to_numpy(dtype=float)
             T = res["adjusted"]
             exceed, used, skipped, stopped = 0, 0, 0, False
-            for _ in _progress.track(range(no_of_samples), "Andersen LR Monte Carlo p-value", unit="samples",
-                                     alternative="mc_exceedances= stops early once the p-value is clearly "
-                                     "large; p_method='chi2' takes seconds."):
+            for _ in _progress.track(
+                range(no_of_samples),
+                "Andersen LR Monte Carlo p-value",
+                unit="samples",
+                alternative="mc_exceedances= stops early once the p-value is clearly "
+                "large; p_method='chi2' takes seconds.",
+            ):
                 work.responses = pd.DataFrame(
-                    _esf.sample_given_totals(X0, thr, rng), index=resp.index, columns=common
+                    _esf.sample_given_totals(X0, thr, rng),
+                    index=resp.index,
+                    columns=common,
                 )
                 try:
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore")
                         f0, fg = self._composite_fits(work, groups, names, both, common)
-                        if any(len(m.item_names) < len(common) for m in [f0, *fg.values()]):
+                        if any(
+                            len(m.item_names) < len(common) for m in [f0, *fg.values()]
+                        ):
                             skipped += 1  # an item lost in a fit: not comparable
                             continue
                         ts = test(work, f0, fg)["adjusted"]
@@ -8908,14 +10225,21 @@ class Rasch:
                     "p_method='chi2'."
                 )
             p = exceed / used if stopped else (1 + exceed) / (1 + used)
-        self._andersen_item_tables(fitted, pooled, groups, names, thr=thr, item_table=False)
+        self._andersen_item_tables(
+            fitted, pooled, groups, names, thr=thr, item_table=False
+        )
         excluded = [c for c in self.item_names if c not in common]
         self.global_fit_table = None
         self.global_fit_excluded = excluded
         self.global_fit_groups = fitted
         statistic = res["adjusted"] if p_method == "monte-carlo" else res["lr"]
-        summary = {"method": "andersen", "estimation": "cp-full-rcl", "split": split,
-                   "statistic": statistic, "df": res["df"]}
+        summary = {
+            "method": "andersen",
+            "estimation": "cp-full-rcl",
+            "split": split,
+            "statistic": statistic,
+            "df": res["df"],
+        }
         if split in ("score", "person_location"):
             summary["split_prop"] = split_prop
         if split == "exogenous":
@@ -8927,7 +10251,8 @@ class Rasch:
                 "Satterthwaite scale": res["scale"],
                 "Satterthwaite df": res["df_satterthwaite"],
                 "composite log-likelihoods": {
-                    **dict(zip(names, res["cl"])), "pooled": float(sum(res["cl_pooled"]))
+                    **dict(zip(names, res["cl"])),
+                    "pooled": float(sum(res["cl_pooled"])),
                 },
                 "p_method": p_method,
                 "p-value": p,
@@ -8992,7 +10317,10 @@ class Rasch:
         off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
         if sets is None:
             sets = [[i] for i in range(len(Ks))]
-        cols = [np.concatenate([np.arange(off[i], off[i + 1]) for i in st]).astype(int) for st in sets]
+        cols = [
+            np.concatenate([np.arange(off[i], off[i + 1]) for i in st]).astype(int)
+            for st in sets
+        ]
         S = _esf.person_scores(X, thr)
         d = -S
         Phi = np.asarray(Phi, float)
@@ -9056,13 +10384,20 @@ class Rasch:
                 pi = off / (1.0 + np.exp(-(theta[None, :] - theta[:, None])))
             W = (P + P.T) * pi * (1.0 - pi) * off
             Lp = Rasch._origin_pinv(np.diag(W.sum(1)) - W)
-            dg = (dP * ((1.0 - pi) * off)[None]).sum(2) - (dP.transpose(0, 2, 1) * pi[None]).sum(2)
+            dg = (dP * ((1.0 - pi) * off)[None]).sum(2) - (
+                dP.transpose(0, 2, 1) * pi[None]
+            ).sum(2)
             out = -(dg @ Lp)
         else:
             valid = off & (P > 0)
             with np.errstate(divide="ignore", invalid="ignore"):
                 R = np.where(valid, P.T / P, 1.0)
-                dR = np.where(valid[None], (dP.transpose(0, 2, 1) - R[None] * dP) / np.where(valid, P, 1.0)[None], 0.0)
+                dR = np.where(
+                    valid[None],
+                    (dP.transpose(0, 2, 1) - R[None] * dP)
+                    / np.where(valid, P, 1.0)[None],
+                    0.0,
+                )
             if method == "ls":
                 out = dR.mean(2) / R.mean(1)[None]
             elif method == "evm":
@@ -9077,7 +10412,9 @@ class Rasch:
                 nrm = np.linalg.norm(R, axis=0)
                 w = (R / nrm[None]).sum(1)
                 dn = (R[None] * dR).sum(1) / nrm[None]
-                dw = (dR / nrm[None, None]).sum(2) - (R[None] * (dn / nrm**2)[:, None, :]).sum(2)
+                dw = (dR / nrm[None, None]).sum(2) - (
+                    R[None] * (dn / nrm**2)[:, None, :]
+                ).sum(2)
                 out = dw / w[None]
         return out - out.mean(1, keepdims=True)
 
@@ -9106,18 +10443,26 @@ class Rasch:
                 if mask is not None:
                     dM *= mask[None]
                 # d(M^k) = sum_j M^j dM M^(k-1-j)
-                dP = dM if k == 0 else sum(powers[j] @ dM @ powers[k - 1 - j] for j in range(k))
+                dP = (
+                    dM
+                    if k == 0
+                    else sum(powers[j] @ dM @ powers[k - 1 - j] for j in range(k))
+                )
             else:
                 # the same for a person's dM = sum of u v', one vector product at a time
                 dP = np.zeros((n, m, m))
                 for U, V in terms:
                     u, v = U[sl], V[sl]
                     for j in range(k):
-                        dP += (u @ powers[j].T)[:, :, None] * (v @ powers[k - 1 - j])[:, None, :]
+                        dP += (u @ powers[j].T)[:, :, None] * (v @ powers[k - 1 - j])[
+                            :, None, :
+                        ]
             out[sl] = self._priority_vector_derivative(P, st["theta"], st["method"], dP)
         return out
 
-    def _andersen_item_tables(self, fitted, pooled, groups, names, thr=None, item_table=True):
+    def _andersen_item_tables(
+        self, fitted, pooled, groups, names, thr=None, item_table=True
+    ):
         """
         global_fit(method='andersen') follow-up, showing which items differ between the groups:
         global_fit_obsexp (per item and group: persons, observed and expected mean item score under the
@@ -9132,13 +10477,21 @@ class Rasch:
 
         items = list(pooled.item_names)
         X = np.array(pooled.responses.loc[:, items], dtype=np.float64)
-        mom = _esf.conditional_moments(X, pooled._cml_threshold_list(items) if thr is None else thr)
+        mom = _esf.conditional_moments(
+            X, pooled._cml_threshold_list(items) if thr is None else thr
+        )
         labels = np.full(len(X), -1)
         for k, n in enumerate(names):
             labels[pooled.responses.index.isin(groups[n])] = k
         st = self._q1_statistics(X, mom["E"], mom["V"], labels)
-        var = self._obsexp_variances(pooled, X, pooled._cml_threshold_list(items) if thr is None else thr,
-                                     labels, len(names), items)
+        var = self._obsexp_variances(
+            pooled,
+            X,
+            pooled._cml_threshold_list(items) if thr is None else thr,
+            labels,
+            len(names),
+            items,
+        )
         rows = []
         for i, item in enumerate(items):
             for k, n in enumerate(names):
@@ -9203,7 +10556,9 @@ class Rasch:
         persons; resamples whose parameters differ (an item lost) are
         skipped."""
         rows = []
-        for _ in _progress.track(range(no_of_samples), "Global fit bootstrap", unit="resamples"):
+        for _ in _progress.track(
+            range(no_of_samples), "Global fit bootstrap", unit="resamples"
+        ):
             draw = idx[rng.integers(0, len(idx), len(idx))]
             m = self._global_fit_subset(draw)
             lab, est, _, _, _ = self._global_fit_params(m, covariance=False)
@@ -9530,8 +10885,14 @@ class Rasch:
         that global_stats_df() can report every test run, not only the latest.
         """
         if p_method is None:
-            ridged = getattr(self, "estimation", None) == "cml" and (getattr(self, "ridge", None) or 0) > 0
-            if method == "andersen" and getattr(self, "estimation", None) == "cp-full-rcl":
+            ridged = (
+                getattr(self, "estimation", None) == "cml"
+                and (getattr(self, "ridge", None) or 0) > 0
+            )
+            if (
+                method == "andersen"
+                and getattr(self, "estimation", None) == "cp-full-rcl"
+            ):
                 p_method = "monte-carlo"  # the adjusted composite LR
             elif method == "andersen" and ridged:
                 p_method = "monte-carlo"
@@ -9540,7 +10901,9 @@ class Rasch:
             else:
                 p_method = "chi2"
             if p_method == "monte-carlo" and mc_exceedances is None:
-                mc_exceedances = 10  # chosen by default: stop early when clearly not significant
+                mc_exceedances = (
+                    10  # chosen by default: stop early when clearly not significant
+                )
         if welch is not None:
             warnings.warn(
                 "global_fit(welch=...) is deprecated and will be removed in a future version. The Wald test "
@@ -9548,8 +10911,11 @@ class Rasch:
                 "with denominator degrees of freedom from each group's covariance and size, which is more "
                 "accurate than the previous reference (welch=True: degrees of freedom from the smaller group "
                 "only) and than chi-square (which ignores that the covariances are estimated). "
-                + ("welch=True still gives the previous reference until then." if welch else
-                   "welch=False no longer gives chi-square; the F reference is used.")
+                + (
+                    "welch=True still gives the previous reference until then."
+                    if welch
+                    else "welch=False no longer gives chi-square; the F reference is used."
+                )
                 + " Drop the argument to use the F reference.",
                 FutureWarning,
                 stacklevel=2,
@@ -9620,7 +10986,9 @@ class Rasch:
                 f"unused_categories must be None, 'drop' or 'null', got {unused_categories!r}."
             )
         if unused_categories == "null" and method != "andersen":
-            raise ValueError("unused_categories='null' applies to method='andersen' only.")
+            raise ValueError(
+                "unused_categories='null' applies to method='andersen' only."
+            )
         if covariate is not None:
             if method == "martin-lof":
                 raise ValueError(
@@ -9699,7 +11067,14 @@ class Rasch:
                         f"mc_exceedances must be a positive integer or None, got {mc_exceedances!r}."
                     )
                 return self._composite_andersen(
-                    split, covariate, seed, split_prop, alpha, p_method, no_of_samples, mc_exceedances
+                    split,
+                    covariate,
+                    seed,
+                    split_prop,
+                    alpha,
+                    p_method,
+                    no_of_samples,
+                    mc_exceedances,
                 )
             if p_method not in ("chi2", "monte-carlo", "auto"):
                 raise ValueError(
@@ -9768,7 +11143,9 @@ class Rasch:
         S = C @ (V1 + V2)[np.ix_(idx, idx)] @ C.T
         W = float(d @ np.linalg.pinv(S, rcond=1e-10) @ d)
         df = int(np.linalg.matrix_rank(S, tol=1e-10 * np.abs(S).max()))
-        if welch:  # deprecated previous reference (to be removed): df from the smaller group only
+        if (
+            welch
+        ):  # deprecated previous reference (to be removed): df from the smaller group only
             ddf = max(min(len(groups[n]) for n in names) - df, 1)
             p = float(f_dist.sf(W / df, df, ddf))
         else:  # multivariate Welch (Nel & van der Merwe): each group's covariance from its own persons
@@ -9803,7 +11180,9 @@ class Rasch:
         summary["covariance"] = (
             "bootstrap" if boot else (cml_cov if cml else "sandwich")
         )
-        summary["se_correction"] = None if (boot or (cml and cml_cov == "hessian")) else se_correction
+        summary["se_correction"] = (
+            None if (boot or (cml and cml_cov == "hessian")) else se_correction
+        )
         summary.update(
             {
                 "p-value": p,
@@ -10522,7 +11901,11 @@ class Rasch:
             elif model == "mixed" and not expand_model:
                 # each facet element's global effect (its mean effect over the item x threshold cells), whatever its
                 # representation; expand_model=True shows every cell of the matrix layout instead
-                sev = self.facet_effects_mixed.groupby(level=0, sort=False).mean().mean(axis=1)
+                sev = (
+                    self.facet_effects_mixed.groupby(level=0, sort=False)
+                    .mean()
+                    .mean(axis=1)
+                )
                 facets = _filter_by_rater(sev)
             elif model == "bivector" and not expand_model:
                 # bivector's true parameters are the two marginal vectors

@@ -233,9 +233,15 @@ class PCM_Sim(Rasch_Sim):
             from raschpy.pcm import PCM
 
             self.scale_groups = PCM._resolve_scale_groups(
-                scale_groups, list(self.item_names), self.max_score_vector, stacklevel=3, sim=True
+                scale_groups,
+                list(self.item_names),
+                self.max_score_vector,
+                stacklevel=3,
+                sim=True,
             )
-        group_of = {n: g for g, items in (self.scale_groups or {}).items() for n in items}
+        group_of = {
+            n: g for g, items in (self.scale_groups or {}).items() for n in items
+        }
 
         if manual_thresholds is None:
 
@@ -276,8 +282,16 @@ class PCM_Sim(Rasch_Sim):
                     raise ValueError(
                         "manual_thresholds as a dict needs one set of thresholds per scale group and per item in "
                         "no group, keyed by group or item name"
-                        + (f"; missing: {', '.join(map(str, missing_keys))}" if missing_keys else "")
-                        + (f"; not a group or an item in no group: {', '.join(map(str, unknown))}" if unknown else "")
+                        + (
+                            f"; missing: {', '.join(map(str, missing_keys))}"
+                            if missing_keys
+                            else ""
+                        )
+                        + (
+                            f"; not a group or an item in no group: {', '.join(map(str, unknown))}"
+                            if unknown
+                            else ""
+                        )
                         + "."
                     )
                 manual_thresholds = [
@@ -304,7 +318,11 @@ class PCM_Sim(Rasch_Sim):
                 for item, thresholds in zip(self.item_names, manual_thresholds)
             }
             for g, items in (self.scale_groups or {}).items():
-                differ = [n for n in items[1:] if not np.allclose(thr_dict[n], thr_dict[items[0]])]
+                differ = [
+                    n
+                    for n in items[1:]
+                    if not np.allclose(thr_dict[n], thr_dict[items[0]])
+                ]
                 if differ:
                     raise ValueError(
                         f"manual_thresholds: the items in scale group {g!r} share their thresholds, but "
@@ -326,7 +344,10 @@ class PCM_Sim(Rasch_Sim):
             None
             if self.scale_groups is None
             else pd.DataFrame(
-                {g: self.thresholds.loc[items[0]] for g, items in self.scale_groups.items()}
+                {
+                    g: self.thresholds.loc[items[0]]
+                    for g, items in self.scale_groups.items()
+                }
             ).T.dropna(axis=1, how="all")
         )
 

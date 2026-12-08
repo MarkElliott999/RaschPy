@@ -1,6 +1,6 @@
 from math import log, log10
 import warnings
-from scipy.stats import chi2, norm
+from scipy.stats import chi2
 
 from raschpy import _progress
 import numpy as np
@@ -102,8 +102,12 @@ class SLM(Rasch):
         super().__init__()
 
         self.model = "SLM"
-        self._init_kwargs = dict(extreme_persons=extreme_persons, no_of_classes=no_of_classes, validate=validate,
-                                 exogenous=exogenous)
+        self._init_kwargs = dict(
+            extreme_persons=extreme_persons,
+            no_of_classes=no_of_classes,
+            validate=validate,
+            exogenous=exogenous,
+        )
         self._store_original(responses, keep_original_data)
 
         # Sim-aware instantiation: store sim attributes in self.generating namespace
@@ -454,7 +458,11 @@ class SLM(Rasch):
             directions), whose locations the ridge alone sets (see
             std_errors(no_data_se=)); empty otherwise.
         """
-        if isinstance(ridge, bool) or not isinstance(ridge, (int, float, np.number)) or not ridge >= 0:
+        if (
+            isinstance(ridge, bool)
+            or not isinstance(ridge, (int, float, np.number))
+            or not ridge >= 0
+        ):
             raise ValueError(f"ridge must be a number >= 0, got {ridge!r}.")
         if ridge > 0 and estimation != "cml":
             raise ValueError(
@@ -569,7 +577,10 @@ class SLM(Rasch):
         self.items = self.priority_vector(mat, method=method, log_lik_tol=log_lik_tol)
         # the smoothed matrix, its power and the method behind the estimates, for their influence (_pair_influence)
         self._pair_state = dict(
-            M=matrix, P=mat, power=mat_pow if matrix_power else 0, method=method,
+            M=matrix,
+            P=mat,
+            power=mat_pow if matrix_power else 0,
+            method=method,
             theta=self.items.to_numpy(dtype=float),
         )
 
@@ -586,9 +597,13 @@ class SLM(Rasch):
         self.no_data_parameters = {}
         if self.ridge:
             self.cml_dropped_responses = self.responses.iloc[:, :0]
-            Xs = np.array(self.responses.loc[:, list(self.item_names)], dtype=np.float64)
+            Xs = np.array(
+                self.responses.loc[:, list(self.item_names)], dtype=np.float64
+            )
             reasons = _esf.screen_items(Xs, [1] * Xs.shape[1])[1]
-            self.no_data_parameters = {self.item_names[i]: r for i, r in sorted(reasons.items())}
+            self.no_data_parameters = {
+                self.item_names[i]: r for i, r in sorted(reasons.items())
+            }
         names = list(self.item_names)
         X = np.array(self.responses.loc[:, names], dtype=np.float64)
         I = len(names)
@@ -652,8 +667,11 @@ class SLM(Rasch):
         likelihood; see Rasch._fit_fixed_anchor_rcl)."""
         est = getattr(self, "estimation", None)
         method = self._calibration_kw().get("method") or "log-lik"
-        return est == "cp-full-rcl" or (est == "pair" and method == "log-lik" and not self._calibration_kw().get(
-            "matrix_power"))
+        return est == "cp-full-rcl" or (
+            est == "pair"
+            and method == "log-lik"
+            and not self._calibration_kw().get("matrix_power")
+        )
 
     def _rcl_anchor_regularisation(self, names, Ks, X):
         """The Bradley-Terry likelihood of the object's fit, for the fit with the anchors fixed: its smoothing
@@ -1092,12 +1110,16 @@ class SLM(Rasch):
         self.se_method = se_method
         self._set_se_correction(se_correction, se_method)
         if no_data_se not in ("posterior", "nan"):
-            raise ValueError(f"no_data_se must be 'posterior' or 'nan', got {no_data_se!r}.")
+            raise ValueError(
+                f"no_data_se must be 'posterior' or 'nan', got {no_data_se!r}."
+            )
         if se_method in ("sandwich", "hessian"):
             V = (
                 self._cml_covariance(small_sample=self.se_correction is not None)
                 if getattr(self, "estimation", None) == "cml"
-                else self._sandwich_covariance(small_sample=self.se_correction is not None)
+                else self._sandwich_covariance(
+                    small_sample=self.se_correction is not None
+                )
             )
             names = list(self.item_names)
             self.se_covariance = pd.DataFrame(V, index=names, columns=names)
@@ -1126,8 +1148,12 @@ class SLM(Rasch):
         H_fix = (
             self._cml_observed_hessian() if cal_kw.get("estimation") == "cml" else None
         )
-        for _ in _progress.track(range(no_of_samples), "Bootstrap standard errors", unit="resamples",
-                                 alternative="se_method='sandwich' (where available) takes seconds; or use fewer no_of_samples."):
+        for _ in _progress.track(
+            range(no_of_samples),
+            "Bootstrap standard errors",
+            unit="resamples",
+            alternative="se_method='sandwich' (where available) takes seconds; or use fewer no_of_samples.",
+        ):
             with collector.resample():
                 sample = SLM(
                     self.responses.sample(frac=1, replace=True, random_state=rng),
@@ -1222,13 +1248,17 @@ class SLM(Rasch):
         if len(rd) > 10:
             shown += f"; and {len(rd) - 10} more"
         if no_data_se == "posterior":
-            what = ("Their SEs are those the ridge allows (no_data_se='posterior'), not sampling error: tests "
-                    "on them are conservative and their estimates lean towards 0, so DIF in them may be "
-                    "missed. no_data_se='nan' leaves them out instead.")
+            what = (
+                "Their SEs are those the ridge allows (no_data_se='posterior'), not sampling error: tests "
+                "on them are conservative and their estimates lean towards 0, so DIF in them may be "
+                "missed. no_data_se='nan' leaves them out instead."
+            )
         else:
-            what = ("Their SEs are NaN (no_data_se='nan'), so they are left out of confidence intervals and "
-                    "tests, and DIF in them cannot be found. no_data_se='posterior' keeps them, with the SEs "
-                    "the ridge allows.")
+            what = (
+                "Their SEs are NaN (no_data_se='nan'), so they are left out of confidence intervals and "
+                "tests, and DIF in them cannot be found. no_data_se='posterior' keeps them, with the SEs "
+                "the ridge allows."
+            )
         warnings.warn(
             f"The data do not inform some item locations, set by the ridge alone (see no_data_parameters): "
             f"{shown}. {what}",
@@ -3052,7 +3082,9 @@ class SLM(Rasch):
                     args["reference"] = "low"
                 return type(self).dif_test(self, **args)
         if covariate is None:
-            raise ValueError("dif_test(): give covariate (a column of the exogenous data) or split='score'.")
+            raise ValueError(
+                "dif_test(): give covariate (a column of the exogenous data) or split='score'."
+            )
 
         from raschpy.slm import SLM
 
@@ -3178,7 +3210,15 @@ class SLM(Rasch):
             if omnibus and composite:
                 # 'cp-full-rcl'/'cpat-rcl': nested fits of the pairwise conditional (composite) likelihood
                 X_c, names_c, Ks_c, foc_c = self._composite_dif_data(ref_idx, focal_idx)
-                r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, list(common_items), scope="item", cpat=cpat)
+                r_c = self._composite_dif(
+                    X_c,
+                    names_c,
+                    Ks_c,
+                    foc_c,
+                    list(common_items),
+                    scope="item",
+                    cpat=cpat,
+                )
                 lr_omni, df_omni, p_comp = r_c["lr"], r_c["df"], r_c["p"]
                 if not r_c["converged"]:
                     warnings.warn(
@@ -3223,7 +3263,11 @@ class SLM(Rasch):
                     lr_omni = max(0.0, -2 * (ll_full - (ll_ref_omni + ll_focal_omni)))
                     df_omni = len(common_items) - 1
             if omnibus:
-                p_omni = float(chi2.sf(lr_omni, df_omni)) if p_comp is None else float(p_comp)
+                p_omni = (
+                    float(chi2.sf(lr_omni, df_omni))
+                    if p_comp is None
+                    else float(p_comp)
+                )
                 omnibus_rows[focal] = {
                     "LR": lr_omni,
                     "df": df_omni,
@@ -3233,15 +3277,22 @@ class SLM(Rasch):
 
             if test in ("lr", "both") and cml:
                 # per-item conditional likelihood ratio: nested CML fits, linked through the anchors
-                pooled_c = SLM(self._answered_items(self.responses.loc[ref_idx.append(focal_idx)]), validate=False)
+                pooled_c = SLM(
+                    self._answered_items(self.responses.loc[ref_idx.append(focal_idx)]),
+                    validate=False,
+                )
                 with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")  # the object's own fit has already reported on the data
+                    warnings.simplefilter(
+                        "ignore"
+                    )  # the object's own fit has already reported on the data
                     pooled_c.calibrate(**cal_kw)
                 anchors = set(selected)
                 lr_rows, not_converged = {}, []
                 for item in common_items:
                     free_c = [c for c in common_items if c != item and c not in anchors]
-                    lr_i, p_i, ok = self._conditional_dif_item(pooled_c, focal_idx, item, free_c)
+                    lr_i, p_i, ok = self._conditional_dif_item(
+                        pooled_c, focal_idx, item, free_c
+                    )
                     lr_rows[item] = {"LR": lr_i, "p_LR": p_i}
                     if not ok:
                         not_converged.append(item)
@@ -3263,8 +3314,17 @@ class SLM(Rasch):
                 lr_rows, h0_c = {}, None
                 for item in common_items:
                     free_c = [c for c in common_items if c != item and c not in anchors]
-                    r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, [item], scope="item", cpat=cpat,
-                                              h0=h0_c if item in anchors else None, free=free_c)
+                    r_c = self._composite_dif(
+                        X_c,
+                        names_c,
+                        Ks_c,
+                        foc_c,
+                        [item],
+                        scope="item",
+                        cpat=cpat,
+                        h0=h0_c if item in anchors else None,
+                        free=free_c,
+                    )
                     if item in anchors:
                         h0_c = r_c["h0"]  # the same H0 for every anchor item
                     lr_rows[item] = {"LR": r_c["lr"], "p_LR": float(r_c["p"])}

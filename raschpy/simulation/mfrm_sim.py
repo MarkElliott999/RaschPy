@@ -8,7 +8,14 @@ from raschpy.simulation.base_sim import Rasch_Sim
 
 
 _REPRESENTATIONS = (
-    "global", "items", "thresholds", "bivector", "matrix", "centrality", "pseudo_halo", "bistretch",
+    "global",
+    "items",
+    "thresholds",
+    "bivector",
+    "matrix",
+    "centrality",
+    "pseudo_halo",
+    "bistretch",
 )
 _STRETCH_KEYS = {
     "centrality": ("lambda", "omega"),
@@ -81,14 +88,18 @@ def _coerce_rater_params(model, params, rater, item_names, K, source="rater_mode
     if model == "global":
         if isinstance(params, dict):
             if set(params) != {"lambda"}:
-                raise ValueError(f"{what}: expected a single value or {{'lambda': value}}, got keys {list(params)}.")
+                raise ValueError(
+                    f"{what}: expected a single value or {{'lambda': value}}, got keys {list(params)}."
+                )
             params = params["lambda"]
         arr = _finite(params, what)
         if arr.ndim != 0:
             raise ValueError(f"{what}: expected a single value, got shape {arr.shape}.")
         return float(arr)
     if model == "items":
-        return pd.Series(_labelled_vector(params, item_names, what, "item"), index=item_names)
+        return pd.Series(
+            _labelled_vector(params, item_names, what, "item"), index=item_names
+        )
     if model == "thresholds":
         return pd.Series(_labelled_vector(params, thr, what, "threshold"), index=thr)
     if model == "bivector":
@@ -101,11 +112,16 @@ def _coerce_rater_params(model, params, rater, item_names, K, source="rater_mode
         elif isinstance(params, (tuple, list)) and len(params) == 2:
             ie, te = params
         else:
-            raise ValueError(f"{what}: expected a pair (item effects, threshold effects) or a dict with those keys.")
+            raise ValueError(
+                f"{what}: expected a pair (item effects, threshold effects) or a dict with those keys."
+            )
         a = _labelled_vector(ie, item_names, what + " item_effects", "item")
         t = _labelled_vector(te, thr, what + " threshold_effects", "threshold")
         a, t = a + t.mean(), t - t.mean()
-        return {"item_effects": pd.Series(a, index=item_names), "threshold_effects": pd.Series(t, index=thr)}
+        return {
+            "item_effects": pd.Series(a, index=item_names),
+            "threshold_effects": pd.Series(t, index=thr),
+        }
     if model == "matrix":
         if isinstance(params, pd.DataFrame):
             _check_labels(params.index, item_names, what, "item")
@@ -114,7 +130,10 @@ def _coerce_rater_params(model, params, rater, item_names, K, source="rater_mode
         elif isinstance(params, dict):
             _check_labels(params.keys(), item_names, what, "item")
             arr = np.vstack(
-                [_labelled_vector(params[i], thr, f"{what} item {i!r}", "threshold") for i in item_names]
+                [
+                    _labelled_vector(params[i], thr, f"{what} item {i!r}", "threshold")
+                    for i in item_names
+                ]
             )
         else:
             arr = _finite(params, what)
@@ -127,20 +146,32 @@ def _coerce_rater_params(model, params, rater, item_names, K, source="rater_mode
         keys = _STRETCH_KEYS[model]
         if isinstance(params, dict):
             if set(params) != set(keys):
-                raise ValueError(f"{what}: expected keys {list(keys)}, got {list(params)}.")
+                raise ValueError(
+                    f"{what}: expected keys {list(keys)}, got {list(params)}."
+                )
             vals = [params[k] for k in keys]
         else:
-            vals = list(np.ravel(_finite(params, what))) if not isinstance(params, (tuple, list)) else list(params)
+            vals = (
+                list(np.ravel(_finite(params, what)))
+                if not isinstance(params, (tuple, list))
+                else list(params)
+            )
             if len(vals) != len(keys):
-                raise ValueError(f"{what}: expected {len(keys)} values {list(keys)}, got {len(vals)}.")
+                raise ValueError(
+                    f"{what}: expected {len(keys)} values {list(keys)}, got {len(vals)}."
+                )
         out = {}
         for k, v in zip(keys, vals):
             arr = _finite(v, f"{what} {k}")
             if arr.ndim != 0:
-                raise ValueError(f"{what}: {k} must be a single value, got shape {arr.shape}.")
+                raise ValueError(
+                    f"{what}: {k} must be a single value, got shape {arr.shape}."
+                )
             out[k] = float(arr)
         return out
-    raise ValueError(f"{what}: unknown representation {model!r}; expected one of {list(_REPRESENTATIONS)}.")
+    raise ValueError(
+        f"{what}: unknown representation {model!r}; expected one of {list(_REPRESENTATIONS)}."
+    )
 
 
 def _rater_grid(model, p, delta, tau):
@@ -153,13 +184,18 @@ def _rater_grid(model, p, delta, tau):
     if model == "thresholds":
         return np.repeat(p.to_numpy()[None, :], I, axis=0)
     if model == "bivector":
-        return p["item_effects"].to_numpy()[:, None] + p["threshold_effects"].to_numpy()[None, :]
+        return (
+            p["item_effects"].to_numpy()[:, None]
+            + p["threshold_effects"].to_numpy()[None, :]
+        )
     if model == "matrix":
         return p.to_numpy().copy()
     if model == "centrality":
         return p["lambda"] + (p["omega"] - 1.0) * np.broadcast_to(tau[None, :], (I, K))
     if model == "pseudo_halo":
-        return p["lambda"] + (p["omega"] - 1.0) * np.broadcast_to(delta[:, None], (I, K))
+        return p["lambda"] + (p["omega"] - 1.0) * np.broadcast_to(
+            delta[:, None], (I, K)
+        )
     return (
         p["lambda"]
         + (p["omega_items"] - 1.0) * delta[:, None]
@@ -177,7 +213,10 @@ def _neutral_params(model, item_names, K):
     if model == "thresholds":
         return pd.Series(0.0, index=thr)
     if model == "bivector":
-        return {"item_effects": pd.Series(0.0, index=item_names), "threshold_effects": pd.Series(0.0, index=thr)}
+        return {
+            "item_effects": pd.Series(0.0, index=item_names),
+            "threshold_effects": pd.Series(0.0, index=thr),
+        }
     if model == "matrix":
         return pd.DataFrame(0.0, index=item_names, columns=thr)
     return {k: (0.0 if k == "lambda" else 1.0) for k in _STRETCH_KEYS[model]}
@@ -190,7 +229,9 @@ def _stretch_bounds(stretch_range, what="stretch_range"):
         return 1.0 - s / 2, 1.0 + s / 2
     lo, hi = (float(x) for x in stretch_range)
     if not (np.isfinite(lo) and np.isfinite(hi)) or lo > hi:
-        raise ValueError(f"{what} must be (lowest, highest) with lowest <= highest, got {stretch_range!r}.")
+        raise ValueError(
+            f"{what} must be (lowest, highest) with lowest <= highest, got {stretch_range!r}."
+        )
     return lo, hi
 
 
@@ -526,7 +567,14 @@ class MFRM_Sim(Rasch_Sim):
 
         self._rng = np.random.default_rng(seed)
 
-        if model not in ("global", "items", "thresholds", "matrix", "bivector", "mixed"):
+        if model not in (
+            "global",
+            "items",
+            "thresholds",
+            "matrix",
+            "bivector",
+            "mixed",
+        ):
             raise ValueError(
                 "model must be one of 'global', 'items', 'thresholds', 'matrix', 'bivector', 'mixed' "
                 "(the stretch representations have their own classes: MFRM_Sim_Centrality, "
@@ -548,10 +596,19 @@ class MFRM_Sim(Rasch_Sim):
                     f"model='mixed' takes each facet element's parameters through rater_models= "
                     f"({{rater: (model, params)}}), not {', '.join(given)}."
                 )
-            if isinstance(rater_models, (dict, pd.Series)) and manual_facet_names is None:
+            if (
+                isinstance(rater_models, (dict, pd.Series))
+                and manual_facet_names is None
+            ):
                 keys = list(rater_models.keys())
-                n = no_of_facet_elements if no_of_facet_elements is not None else len(keys)
-                default = [f"{(facet or 'rater').capitalize()}_{r + 1}" for r in range(int(n))]
+                n = (
+                    no_of_facet_elements
+                    if no_of_facet_elements is not None
+                    else len(keys)
+                )
+                default = [
+                    f"{(facet or 'rater').capitalize()}_{r + 1}" for r in range(int(n))
+                ]
                 if not set(keys) <= set(default):
                     if len(keys) != int(n):
                         raise ValueError(
@@ -562,7 +619,13 @@ class MFRM_Sim(Rasch_Sim):
                 no_of_facet_elements = n
         elif any(
             v is not None
-            for v in (rater_models, candidate_models, proportions, item_stretch_range, threshold_stretch_range)
+            for v in (
+                rater_models,
+                candidate_models,
+                proportions,
+                item_stretch_range,
+                threshold_stretch_range,
+            )
         ):
             raise ValueError(
                 "rater_models, candidate_models, proportions, item_stretch_range and threshold_stretch_range "
@@ -721,7 +784,9 @@ class MFRM_Sim(Rasch_Sim):
         # ------------------------------------------------------------------
         self.anchors = self._check_anchors(self.facet_names, anchors)
         self.neutral_anchors = bool(neutral_anchors)
-        self._neutral = self._neutral_mask(self.facet_names, self.anchors, neutral_anchors)
+        self._neutral = self._neutral_mask(
+            self.facet_names, self.anchors, neutral_anchors
+        )
         if self.model == "mixed":
             self._simulate_mixed(
                 rater_models,
@@ -750,7 +815,12 @@ class MFRM_Sim(Rasch_Sim):
                     manual_facet_effects = pd.DataFrame(
                         {
                             r: _coerce_rater_params(
-                                self.model, v, r, self.item_names, self.max_score, "manual_raters"
+                                self.model,
+                                v,
+                                r,
+                                self.item_names,
+                                self.max_score,
+                                "manual_raters",
                             )
                             for r, v in manual_raters.items()
                         }
@@ -847,7 +917,12 @@ class MFRM_Sim(Rasch_Sim):
     def _neutral_mask(names, anchors, neutral_anchors):
         """Boolean mask over names: the anchors when neutral_anchors is set (no-op without anchors)."""
         anchors = MFRM_Sim._check_anchors(names, anchors)
-        return np.array([bool(neutral_anchors) and anchors is not None and r in anchors for r in names])
+        return np.array(
+            [
+                bool(neutral_anchors) and anchors is not None and r in anchors
+                for r in names
+            ]
+        )
 
     def _report_in_anchor_frame(self):
         """
@@ -882,12 +957,25 @@ class MFRM_Sim(Rasch_Sim):
             ta = self.threshold_effects.loc[a].mean(axis=0)
             self.item_effects = self.item_effects - ia
             self.threshold_effects = self.threshold_effects - ta
-            items, thresholds = self.items + ia.to_numpy(), self.thresholds + ta.to_numpy()
+            items, thresholds = (
+                self.items + ia.to_numpy(),
+                self.thresholds + ta.to_numpy(),
+            )
             shift = float(items.mean() + thresholds.mean())
-            self.items, self.thresholds = items - items.mean(), thresholds - thresholds.mean()
-            mi = pd.MultiIndex.from_product([names, self.item_names], names=["facet_element", "item"])
-            full = self.item_effects.to_numpy()[:, :, None] + self.threshold_effects.to_numpy()[:, None, :]
-            self.facet_effects = pd.DataFrame(full.reshape(-1, K), index=mi, columns=range(1, K + 1))
+            self.items, self.thresholds = (
+                items - items.mean(),
+                thresholds - thresholds.mean(),
+            )
+            mi = pd.MultiIndex.from_product(
+                [names, self.item_names], names=["facet_element", "item"]
+            )
+            full = (
+                self.item_effects.to_numpy()[:, :, None]
+                + self.threshold_effects.to_numpy()[:, None, :]
+            )
+            self.facet_effects = pd.DataFrame(
+                full.reshape(-1, K), index=mi, columns=range(1, K + 1)
+            )
         else:  # matrix
             arr = self.facet_effects.to_numpy().reshape(len(names), self.no_of_items, K)
             c = arr[[names.index(x) for x in a]].mean(axis=0)
@@ -895,9 +983,14 @@ class MFRM_Sim(Rasch_Sim):
             arr = arr - (da[:, None] + dt[None, :] - c.mean())[None]
             items, thresholds = self.items + da, self.thresholds + dt
             shift = float(items.mean() + thresholds.mean() - c.mean())
-            self.items, self.thresholds = items - items.mean(), thresholds - thresholds.mean()
+            self.items, self.thresholds = (
+                items - items.mean(),
+                thresholds - thresholds.mean(),
+            )
             self.facet_effects = pd.DataFrame(
-                arr.reshape(-1, K), index=self.facet_effects.index, columns=self.facet_effects.columns
+                arr.reshape(-1, K),
+                index=self.facet_effects.index,
+                columns=self.facet_effects.columns,
             )
         self.persons = self.persons - shift
         setattr(self, f"{self.facets}_effects", self.facet_effects)
@@ -916,8 +1009,12 @@ class MFRM_Sim(Rasch_Sim):
             return
         a, K = self.anchors, self.max_score
         lam = self.lambda_
-        om_i = getattr(self, "omega_items", self.omega if self.model == "pseudo_halo" else None)
-        om_t = getattr(self, "omega_thresholds", self.omega if self.model == "centrality" else None)
+        om_i = getattr(
+            self, "omega_items", self.omega if self.model == "pseudo_halo" else None
+        )
+        om_t = getattr(
+            self, "omega_thresholds", self.omega if self.model == "centrality" else None
+        )
         lam_a = float(lam.loc[a].mean())
         wi = 1.0 if om_i is None else float(om_i.loc[a].mean())
         wt = 1.0 if om_t is None else float(om_t.loc[a].mean())
@@ -935,21 +1032,34 @@ class MFRM_Sim(Rasch_Sim):
             om_t = om_t / wt
         if self.model == "centrality":
             self.omega = om_t
-            eff = self.lambda_.to_numpy()[:, None] + (om_t.to_numpy()[:, None] - 1.0) * tau.to_numpy()[None, :]
-            self.facet_effects = pd.DataFrame(eff, index=self.facet_names, columns=range(1, K + 1))
+            eff = (
+                self.lambda_.to_numpy()[:, None]
+                + (om_t.to_numpy()[:, None] - 1.0) * tau.to_numpy()[None, :]
+            )
+            self.facet_effects = pd.DataFrame(
+                eff, index=self.facet_names, columns=range(1, K + 1)
+            )
         elif self.model == "pseudo_halo":
             self.omega = om_i
-            eff = self.lambda_.to_numpy()[:, None] + (om_i.to_numpy()[:, None] - 1.0) * delta.to_numpy()[None, :]
-            self.facet_effects = pd.DataFrame(eff, index=self.facet_names, columns=self.item_names)
+            eff = (
+                self.lambda_.to_numpy()[:, None]
+                + (om_i.to_numpy()[:, None] - 1.0) * delta.to_numpy()[None, :]
+            )
+            self.facet_effects = pd.DataFrame(
+                eff, index=self.facet_names, columns=self.item_names
+            )
         else:
             self.omega_items, self.omega_thresholds = om_i, om_t
             eff = (
                 self.lambda_.to_numpy()[:, None, None]
-                + (om_i.to_numpy()[:, None, None] - 1.0) * delta.to_numpy()[None, :, None]
+                + (om_i.to_numpy()[:, None, None] - 1.0)
+                * delta.to_numpy()[None, :, None]
                 + (om_t.to_numpy()[:, None, None] - 1.0) * tau.to_numpy()[None, None, :]
             )
             self.facet_effects = pd.DataFrame(
-                eff.reshape(-1, K), index=self.facet_effects.index, columns=range(1, K + 1)
+                eff.reshape(-1, K),
+                index=self.facet_effects.index,
+                columns=range(1, K + 1),
             )
         self.persons = self.persons - lam_a
         setattr(self, f"{self.facets}_effects", self.facet_effects)
@@ -1012,11 +1122,17 @@ class MFRM_Sim(Rasch_Sim):
         elif isinstance(rater_models, (dict, pd.Series)):
             unknown = [r for r in rater_models.keys() if r not in names]
             if unknown:
-                raise ValueError(f"rater_models: unknown facet element(s) {unknown}; the names are {names}.")
+                raise ValueError(
+                    f"rater_models: unknown facet element(s) {unknown}; the names are {names}."
+                )
             for r, v in rater_models.items():
                 if isinstance(v, str):
                     spec[r] = (v, None)
-                elif isinstance(v, (tuple, list)) and len(v) == 2 and isinstance(v[0], str):
+                elif (
+                    isinstance(v, (tuple, list))
+                    and len(v) == 2
+                    and isinstance(v[0], str)
+                ):
                     spec[r] = (v[0], v[1])
                 else:
                     raise ValueError(
@@ -1033,9 +1149,15 @@ class MFRM_Sim(Rasch_Sim):
             spec = {r: (m, None) for r, m in zip(names, given)}
         for r, (m, _) in spec.items():
             if m not in _REPRESENTATIONS:
-                raise ValueError(f"rater_models[{r!r}]: unknown representation {m!r}; expected one of {list(_REPRESENTATIONS)}.")
-        drawn = rng.choice(len(pool), size=R, p=weights)  # drawn for every facet element so seeds stay aligned
-        models = {r: spec[r][0] if r in spec else pool[drawn[k]] for k, r in enumerate(names)}
+                raise ValueError(
+                    f"rater_models[{r!r}]: unknown representation {m!r}; expected one of {list(_REPRESENTATIONS)}."
+                )
+        drawn = rng.choice(
+            len(pool), size=R, p=weights
+        )  # drawn for every facet element so seeds stay aligned
+        models = {
+            r: spec[r][0] if r in spec else pool[drawn[k]] for k, r in enumerate(names)
+        }
 
         # random values: severity across all facet elements (as the global simulation), the rest per facet element
         free = [r for r in names if r not in neutral]
@@ -1046,10 +1168,22 @@ class MFRM_Sim(Rasch_Sim):
             if not neutral:
                 x -= x.mean()
             sev.update(zip(free, x))
-        lo_i, hi_i = _stretch_bounds(stretch_range if item_stretch_range is None else item_stretch_range,
-                                     "item_stretch_range" if item_stretch_range is not None else "stretch_range")
-        lo_t, hi_t = _stretch_bounds(stretch_range if threshold_stretch_range is None else threshold_stretch_range,
-                                     "threshold_stretch_range" if threshold_stretch_range is not None else "stretch_range")
+        lo_i, hi_i = _stretch_bounds(
+            stretch_range if item_stretch_range is None else item_stretch_range,
+            "item_stretch_range" if item_stretch_range is not None else "stretch_range",
+        )
+        lo_t, hi_t = _stretch_bounds(
+            (
+                stretch_range
+                if threshold_stretch_range is None
+                else threshold_stretch_range
+            ),
+            (
+                "threshold_stretch_range"
+                if threshold_stretch_range is not None
+                else "stretch_range"
+            ),
+        )
         thr = list(range(1, K + 1))
         params = {}
         for r in names:
@@ -1064,13 +1198,23 @@ class MFRM_Sim(Rasch_Sim):
             if m == "global":
                 params[r] = float(lam)
             elif m == "items":
-                params[r] = pd.Series(lam + _draw_pattern(rng, I, self.item_facet_range), index=self.item_names)
+                params[r] = pd.Series(
+                    lam + _draw_pattern(rng, I, self.item_facet_range),
+                    index=self.item_names,
+                )
             elif m == "thresholds":
-                params[r] = pd.Series(lam + _draw_pattern(rng, K, self.threshold_facet_range), index=thr)
+                params[r] = pd.Series(
+                    lam + _draw_pattern(rng, K, self.threshold_facet_range), index=thr
+                )
             elif m == "bivector":
                 params[r] = {
-                    "item_effects": pd.Series(lam + _draw_pattern(rng, I, self.item_facet_range), index=self.item_names),
-                    "threshold_effects": pd.Series(_draw_pattern(rng, K, self.threshold_facet_range), index=thr),
+                    "item_effects": pd.Series(
+                        lam + _draw_pattern(rng, I, self.item_facet_range),
+                        index=self.item_names,
+                    ),
+                    "threshold_effects": pd.Series(
+                        _draw_pattern(rng, K, self.threshold_facet_range), index=thr
+                    ),
                 }
             elif m == "matrix":
                 g = (
@@ -1081,9 +1225,15 @@ class MFRM_Sim(Rasch_Sim):
                 )
                 params[r] = pd.DataFrame(g, index=self.item_names, columns=thr)
             elif m == "centrality":
-                params[r] = {"lambda": float(lam), "omega": _draw_between(rng, lo_t, hi_t)}
+                params[r] = {
+                    "lambda": float(lam),
+                    "omega": _draw_between(rng, lo_t, hi_t),
+                }
             elif m == "pseudo_halo":
-                params[r] = {"lambda": float(lam), "omega": _draw_between(rng, lo_i, hi_i)}
+                params[r] = {
+                    "lambda": float(lam),
+                    "omega": _draw_between(rng, lo_i, hi_i),
+                }
             else:
                 params[r] = {
                     "lambda": float(lam),
@@ -1091,10 +1241,18 @@ class MFRM_Sim(Rasch_Sim):
                     "omega_thresholds": _draw_between(rng, lo_t, hi_t),
                 }
 
-        delta, tau, theta = self.items.to_numpy(), self.thresholds.to_numpy(), self.persons.to_numpy()
-        grid = np.stack([_rater_grid(models[r], params[r], delta, tau) for r in names])  # (R, I, K)
+        delta, tau, theta = (
+            self.items.to_numpy(),
+            self.thresholds.to_numpy(),
+            self.persons.to_numpy(),
+        )
+        grid = np.stack(
+            [_rater_grid(models[r], params[r], delta, tau) for r in names]
+        )  # (R, I, K)
         self.native_items, self.native_thresholds, self.native_persons = (
-            self.items.copy(), self.thresholds.copy(), self.persons.copy(),
+            self.items.copy(),
+            self.thresholds.copy(),
+            self.persons.copy(),
         )
         self._native_grid = grid
         self.rater_models = pd.Series(models, name="Representation")[names]
@@ -1114,13 +1272,25 @@ class MFRM_Sim(Rasch_Sim):
                 tabs = {"": pd.DataFrame({r: params[r] for r in on}).T}
             elif m == "bivector":
                 tabs = {
-                    "_items": pd.DataFrame({r: params[r]["item_effects"] for r in on}).T,
-                    "_thresholds": pd.DataFrame({r: params[r]["threshold_effects"] for r in on}).T,
+                    "_items": pd.DataFrame(
+                        {r: params[r]["item_effects"] for r in on}
+                    ).T,
+                    "_thresholds": pd.DataFrame(
+                        {r: params[r]["threshold_effects"] for r in on}
+                    ).T,
                 }
             elif m == "matrix":
-                tabs = {"": pd.concat({r: params[r] for r in on}, names=["facet_element", "item"])}
+                tabs = {
+                    "": pd.concat(
+                        {r: params[r] for r in on}, names=["facet_element", "item"]
+                    )
+                }
             else:
-                tabs = {"": pd.DataFrame({r: params[r] for r in on}).T[list(_STRETCH_KEYS[m])]}
+                tabs = {
+                    "": pd.DataFrame({r: params[r] for r in on}).T[
+                        list(_STRETCH_KEYS[m])
+                    ]
+                }
             for suffix, tab in tabs.items():
                 name = f"facet_effects_mixed_{m}{suffix}"
                 setattr(self, name, tab)
@@ -1133,11 +1303,15 @@ class MFRM_Sim(Rasch_Sim):
         da, dt = c.mean(axis=1), c.mean(axis=0)
         rep = grid - (da[:, None] + dt[None, :] - c.mean())[None]
         items, thresholds = delta + da, tau + dt
-        shift = items.mean() + thresholds.mean() - c.mean()  # common shift of every location, carried by the persons
+        shift = (
+            items.mean() + thresholds.mean() - c.mean()
+        )  # common shift of every location, carried by the persons
         self.items = pd.Series(items - items.mean(), index=self.item_names)
         self.thresholds = pd.Series(thresholds - thresholds.mean(), index=thr)
         self.persons = pd.Series(theta - shift, index=self.persons.index)
-        mi = pd.MultiIndex.from_product([names, self.item_names], names=["facet_element", "item"])
+        mi = pd.MultiIndex.from_product(
+            [names, self.item_names], names=["facet_element", "item"]
+        )
         self.facet_effects = pd.DataFrame(rep.reshape(-1, K), index=mi, columns=thr)
 
     # ------------------------------------------------------------------
@@ -1511,7 +1685,9 @@ class MFRM_Sim(Rasch_Sim):
                 setattr(self, name, obj.loc[keep])
         if self.model == "mixed":
             self.rater_models = self.rater_models.loc[keep]
-            self.rater_params = {r: v for r, v in self.rater_params.items() if r in keep}
+            self.rater_params = {
+                r: v for r, v in self.rater_params.items() if r in keep
+            }
             self._native_grid = self._native_grid[keep_pos]
             for name in list(self._mixed_tables):
                 tab = getattr(self, name)
@@ -2292,7 +2468,11 @@ class MFRM_Sim_Bistretch(MFRM_Sim):
             omega_thresholds = _draw_multipliers(
                 rng,
                 R,
-                stretch_range if threshold_stretch_range is None else threshold_stretch_range,
+                (
+                    stretch_range
+                    if threshold_stretch_range is None
+                    else threshold_stretch_range
+                ),
                 centre=not neutral.any(),
             )
             omega_thresholds[neutral] = 1.0
@@ -2402,7 +2582,9 @@ class MFRM_Sim_Mixed(MFRM_Sim):
         if "facet_range" in kw:
             raise ValueError("MFRM_Sim_Mixed takes global_range=, not facet_range=.")
         if "model" in kw:
-            raise ValueError("MFRM_Sim_Mixed fixes model='mixed'; use MFRM_Sim for other representations.")
+            raise ValueError(
+                "MFRM_Sim_Mixed fixes model='mixed'; use MFRM_Sim for other representations."
+            )
         super().__init__(
             no_of_items,
             no_of_persons,

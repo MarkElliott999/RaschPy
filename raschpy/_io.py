@@ -73,14 +73,23 @@ class _Writer:
         if type(v) is int:
             return v
         if type(v) is float:
-            return v if math.isfinite(v) else {"$f": "nan" if math.isnan(v) else ("inf" if v > 0 else "-inf")}
+            return (
+                v
+                if math.isfinite(v)
+                else {"$f": "nan" if math.isnan(v) else ("inf" if v > 0 else "-inf")}
+            )
         if isinstance(v, np.ndarray):
             return self._array(v, path)
         if isinstance(v, pd.DataFrame):
             return self._df(v, path)
         if isinstance(v, pd.Series):
-            return {"$series": {"values": self._col(v, path), "index": self._index(v.index, path),
-                                "name": self.enc(v.name, path + ".name")}}
+            return {
+                "$series": {
+                    "values": self._col(v, path),
+                    "index": self._index(v.index, path),
+                    "name": self.enc(v.name, path + ".name"),
+                }
+            }
         if isinstance(v, pd.Index):
             return self._index(v, path)
         if isinstance(v, list):
@@ -94,8 +103,11 @@ class _Writer:
             if not _is_raschpy(type(v)):
                 raise _Unsupported(path)
             # a RaschPy dict subclass: its class, items and any attributes
-            return {"$dictsub": _type_name(v), "items": self.enc(dict(v), path),
-                    "state": self.enc(dict(vars(v)), path)}
+            return {
+                "$dictsub": _type_name(v),
+                "items": self.enc(dict(v), path),
+                "state": self.enc(dict(vars(v)), path),
+            }
         if isinstance(v, dict):
             if all(isinstance(k, str) and not k.startswith("$") for k in v):
                 out = {}
@@ -103,20 +115,34 @@ class _Writer:
                     try:
                         out[k] = self.enc(x, f"{path}.{k}")
                     except _Unsupported:
-                        self.unsupported.append(dict(path=f"{path}.{k}", type=_type_name(x)))
+                        self.unsupported.append(
+                            dict(path=f"{path}.{k}", type=_type_name(x))
+                        )
                 return out
             items = []
             for k, x in v.items():
                 try:
-                    items.append([self.enc(k, f"{path}[key]"), self.enc(x, f"{path}[{k!r}]")])
+                    items.append(
+                        [self.enc(k, f"{path}[key]"), self.enc(x, f"{path}[{k!r}]")]
+                    )
                 except _Unsupported:
-                    self.unsupported.append(dict(path=f"{path}[{k!r}]", type=_type_name(x)))
+                    self.unsupported.append(
+                        dict(path=f"{path}[{k!r}]", type=_type_name(x))
+                    )
             return {"$dict": items}
         if isinstance(v, types.SimpleNamespace):
             return {"$ns": self.enc(vars(v), path)}
         if isinstance(v, slice):
-            return {"$slice": [self.enc(v.start, path), self.enc(v.stop, path), self.enc(v.step, path)]}
-        if type(v) is range:  # e.g. positions in scale_groups= (a pandas RangeIndex is "$range")
+            return {
+                "$slice": [
+                    self.enc(v.start, path),
+                    self.enc(v.stop, path),
+                    self.enc(v.step, path),
+                ]
+            }
+        if (
+            type(v) is range
+        ):  # e.g. positions in scale_groups= (a pandas RangeIndex is "$range")
             return {"$pyrange": [v.start, v.stop, v.step]}
         if isinstance(v, datetime.datetime):
             return {"$datetime": v.isoformat()}
@@ -130,15 +156,24 @@ class _Writer:
             # a method bound to a RaschPy object (e.g. a model's drop_raters): the object and the method's name
             return {"$method": v.__func__.__name__, "self": self.enc(v.__self__, path)}
         if isinstance(v, functools.partial):
-            return {"$partial": self.enc(v.func, path), "args": self.enc(list(v.args), path),
-                    "kwargs": self.enc(dict(v.keywords), path)}
+            return {
+                "$partial": self.enc(v.func, path),
+                "args": self.enc(list(v.args), path),
+                "kwargs": self.enc(dict(v.keywords), path),
+            }
         try:
             import scipy.sparse as sp
 
             if sp.issparse(v):
                 m = sp.csr_matrix(v)
-                return {"$sparse": {"data": self._array(m.data, path), "indices": self._array(m.indices, path),
-                                    "indptr": self._array(m.indptr, path), "shape": list(m.shape)}}
+                return {
+                    "$sparse": {
+                        "data": self._array(m.data, path),
+                        "indices": self._array(m.indices, path),
+                        "indptr": self._array(m.indptr, path),
+                        "shape": list(m.shape),
+                    }
+                }
         except ImportError:  # pragma: no cover
             pass
         if _is_raschpy(type(v)) and hasattr(v, "__dict__") and not callable(v):
@@ -156,22 +191,36 @@ class _Writer:
             try:
                 state[k] = self.enc(x, f"{path}.{k}" if path else k)
             except _Unsupported:
-                self.unsupported.append(dict(path=f"{path}.{k}" if path else k, type=_type_name(x)))
+                self.unsupported.append(
+                    dict(path=f"{path}.{k}" if path else k, type=_type_name(x))
+                )
         return {"$obj": f"{cls.__module__}.{cls.__qualname__}", "state": state, "id": n}
 
     def _np_scalar(self, v):
         if isinstance(v, np.floating) and not np.isfinite(v):
             return {"$np": str(v.dtype), "v": self.enc(float(v), "")}
-        return {"$np": str(v.dtype), "v": v.item() if not isinstance(v, (np.datetime64, np.timedelta64)) else str(v)}
+        return {
+            "$np": str(v.dtype),
+            "v": (
+                v.item()
+                if not isinstance(v, (np.datetime64, np.timedelta64))
+                else str(v)
+            ),
+        }
 
     def _array(self, a, path):
         if a.dtype == object:
-            return {"$objarr": list(a.shape), "items": [self.enc(x, f"{path}[{i}]") for i, x in enumerate(a.ravel())]}
+            return {
+                "$objarr": list(a.shape),
+                "items": [self.enc(x, f"{path}[{i}]") for i, x in enumerate(a.ravel())],
+            }
         if a.dtype.kind not in "biufcUSMm":
             raise _Unsupported(path)
         name = f"arrays/{len(self.arrays) + 1:06d}.npy"
         buf = io.BytesIO()
-        np.save(buf, a, allow_pickle=False)  # keeps Fortran order (later sums then run in the same order)
+        np.save(
+            buf, a, allow_pickle=False
+        )  # keeps Fortran order (later sums then run in the same order)
         self.arrays[name] = buf.getvalue()
         return {"$arr": name}
 
@@ -182,31 +231,68 @@ class _Writer:
         if isinstance(dt, np.dtype) and dt.kind in "biufcMm":
             return self._array(s.to_numpy(), path)
         if isinstance(dt, pd.CategoricalDtype):
-            return {"$cat": {"codes": self._array(s.cat.codes.to_numpy(), path),
-                             "categories": self._index(dt.categories, path), "ordered": bool(dt.ordered)}}
-        return {"$col": str(dt), "items": [self.enc(_py(x), f"{path}[{i}]") for i, x in enumerate(s.tolist())]}
+            return {
+                "$cat": {
+                    "codes": self._array(s.cat.codes.to_numpy(), path),
+                    "categories": self._index(dt.categories, path),
+                    "ordered": bool(dt.ordered),
+                }
+            }
+        return {
+            "$col": str(dt),
+            "items": [
+                self.enc(_py(x), f"{path}[{i}]") for i, x in enumerate(s.tolist())
+            ],
+        }
 
     def _index(self, ix, path):
         if isinstance(ix, pd.RangeIndex):
-            return {"$range": [int(ix.start), int(ix.stop), int(ix.step)], "name": self.enc(ix.name, path)}
+            return {
+                "$range": [int(ix.start), int(ix.stop), int(ix.step)],
+                "name": self.enc(ix.name, path),
+            }
         if isinstance(ix, pd.MultiIndex):
-            return {"$mindex": {"levels": [self._index(lv, path) for lv in ix.levels],
-                                "codes": [self._array(np.asarray(c), path) for c in ix.codes],
-                                "names": [self.enc(n, path) for n in ix.names]}}
-        return {"$index": {"values": self._col(pd.Series(ix, copy=False), path), "name": self.enc(ix.name, path)}}
+            return {
+                "$mindex": {
+                    "levels": [self._index(lv, path) for lv in ix.levels],
+                    "codes": [self._array(np.asarray(c), path) for c in ix.codes],
+                    "names": [self.enc(n, path) for n in ix.names],
+                }
+            }
+        return {
+            "$index": {
+                "values": self._col(pd.Series(ix, copy=False), path),
+                "name": self.enc(ix.name, path),
+            }
+        }
 
     def _df(self, df, path):
         dts = set(df.dtypes)
-        if (df.shape[1] > 1 and len(dts) == 1 and isinstance(df.dtypes.iloc[0], np.dtype)
-                and df.dtypes.iloc[0].kind in "biufc" and getattr(df._mgr, "nblocks", 0) == 1):
+        if (
+            df.shape[1] > 1
+            and len(dts) == 1
+            and isinstance(df.dtypes.iloc[0], np.dtype)
+            and df.dtypes.iloc[0].kind in "biufc"
+            and getattr(df._mgr, "nblocks", 0) == 1
+        ):
             # one block of one numeric dtype: stored whole with its memory layout, so that row and column sums on
             # the loaded table run in the same order and give the same last digits
-            return {"$df": {"columns": self._index(df.columns, path + ".columns"),
-                            "index": self._index(df.index, path + ".index"),
-                            "values": self._array(df.to_numpy(copy=False), path)}}
-        return {"$df": {"columns": self._index(df.columns, path + ".columns"),
-                        "index": self._index(df.index, path + ".index"),
-                        "data": [self._col(df.iloc[:, j], f"{path}[{j}]") for j in range(df.shape[1])]}}
+            return {
+                "$df": {
+                    "columns": self._index(df.columns, path + ".columns"),
+                    "index": self._index(df.index, path + ".index"),
+                    "values": self._array(df.to_numpy(copy=False), path),
+                }
+            }
+        return {
+            "$df": {
+                "columns": self._index(df.columns, path + ".columns"),
+                "index": self._index(df.index, path + ".index"),
+                "data": [
+                    self._col(df.iloc[:, j], f"{path}[{j}]") for j in range(df.shape[1])
+                ],
+            }
+        }
 
 
 def _py(x):
@@ -265,14 +351,18 @@ class _Reader:
         if tag == "$dictsub":
             cls = _raschpy_class(v["$dictsub"])
             if not issubclass(cls, dict):
-                raise ValueError(f"{v['$dictsub']!r} in the .rpyz file is not a dict class; it was not loaded.")
+                raise ValueError(
+                    f"{v['$dictsub']!r} in the .rpyz file is not a dict class; it was not loaded."
+                )
             d = cls(self.dec(v["items"]))
             d.__dict__.update(self.dec(v["state"]))
             return d
         if tag == "$rng":
             st = self.dec(v["$rng"])
             if st.get("bit_generator") not in _BIT_GENERATORS:
-                raise ValueError(f"unknown bit generator {st.get('bit_generator')!r} in a .rpyz file")
+                raise ValueError(
+                    f"unknown bit generator {st.get('bit_generator')!r} in a .rpyz file"
+                )
             bg = getattr(np.random, st["bit_generator"])()
             bg.state = st
             return np.random.Generator(bg)
@@ -280,11 +370,15 @@ class _Reader:
             owner = self.dec(v["self"])
             m = getattr(type(owner), v["$method"], None)
             if not callable(m):
-                raise ValueError(f"{type(owner).__name__} has no method {v['$method']!r}")
+                raise ValueError(
+                    f"{type(owner).__name__} has no method {v['$method']!r}"
+                )
             return getattr(owner, v["$method"])
         if tag == "$partial":
             func = self.dec(v["$partial"])
-            return functools.partial(func, *self.dec(v["args"]), **self.dec(v["kwargs"]))
+            return functools.partial(
+                func, *self.dec(v["args"]), **self.dec(v["kwargs"])
+            )
         if tag == "$dict":
             return {_hashable(self.dec(k)): self.dec(x) for k, x in v["$dict"]}
         if tag == "$ns":
@@ -301,26 +395,42 @@ class _Reader:
             import scipy.sparse as sp
 
             d = v["$sparse"]
-            return sp.csr_matrix((self.dec(d["data"]), self.dec(d["indices"]), self.dec(d["indptr"])),
-                                 shape=tuple(d["shape"]))
+            return sp.csr_matrix(
+                (self.dec(d["data"]), self.dec(d["indices"]), self.dec(d["indptr"])),
+                shape=tuple(d["shape"]),
+            )
         if tag in ("$index", "$range", "$mindex"):
             return self._index(v)
         if tag == "$series":
             d = v["$series"]
             vals = d["values"]
             obj = isinstance(vals, dict) and vals.get("$col") == "object"
-            return pd.Series(self._col(vals), index=self._index(d["index"]), name=self.dec(d["name"]),
-                             **({"dtype": object} if obj else {}))
+            return pd.Series(
+                self._col(vals),
+                index=self._index(d["index"]),
+                name=self.dec(d["name"]),
+                **({"dtype": object} if obj else {}),
+            )
         if tag == "$df":
             d = v["$df"]
             cols = self._index(d["columns"])
             if "values" in d:
-                return pd.DataFrame(self.dec(d["values"]), index=self._index(d["index"]), columns=cols, copy=False)
+                return pd.DataFrame(
+                    self.dec(d["values"]),
+                    index=self._index(d["index"]),
+                    columns=cols,
+                    copy=False,
+                )
             # object columns stay object (pandas 3 would otherwise infer a str dtype from strings)
             index = self._index(d["index"])
-            data = {j: self._col(c) if not (isinstance(c, dict) and c.get("$col") == "object")
+            data = {
+                j: (
+                    self._col(c)
+                    if not (isinstance(c, dict) and c.get("$col") == "object")
                     else pd.Series(self._col(c), index=index, dtype=object, copy=False)
-                    for j, c in enumerate(d["data"])}
+                )
+                for j, c in enumerate(d["data"])
+            }
             df = pd.DataFrame(data, index=index)
             df.columns = cols
             return df
@@ -337,7 +447,9 @@ class _Reader:
         o = cls.__new__(cls)
         self._objs[v["id"]] = o
         o.__dict__.update(self.dec(v["state"]))
-        if "threshold_dif_table" in o.__dict__:  # saved before v2.1.0's rename to dcf_table
+        if (
+            "threshold_dif_table" in o.__dict__
+        ):  # saved before v2.1.0's rename to dcf_table
             o.__dict__.setdefault("dcf_table", o.__dict__.pop("threshold_dif_table"))
         return o
 
@@ -345,13 +457,20 @@ class _Reader:
         if isinstance(c, dict) and "$col" in c:
             items = [self.dec(x) for x in c["items"]]
             try:
-                return pd.array(items, dtype=c["$col"]) if c["$col"] != "object" else _object_array(items)
+                return (
+                    pd.array(items, dtype=c["$col"])
+                    if c["$col"] != "object"
+                    else _object_array(items)
+                )
             except (TypeError, ValueError):
                 return _object_array(items)
         if isinstance(c, dict) and "$cat" in c:
             d = c["$cat"]
-            return pd.Categorical.from_codes(self.dec(d["codes"]), categories=self._index(d["categories"]),
-                                             ordered=d["ordered"])
+            return pd.Categorical.from_codes(
+                self.dec(d["codes"]),
+                categories=self._index(d["categories"]),
+                ordered=d["ordered"],
+            )
         return self.dec(c)
 
     def _index(self, v):
@@ -360,11 +479,18 @@ class _Reader:
             return pd.RangeIndex(start, stop, step, name=self.dec(v["name"]))
         if "$mindex" in v:
             d = v["$mindex"]
-            return pd.MultiIndex(levels=[self._index(lv) for lv in d["levels"]],
-                                 codes=[self.dec(c) for c in d["codes"]], names=[self.dec(n) for n in d["names"]])
+            return pd.MultiIndex(
+                levels=[self._index(lv) for lv in d["levels"]],
+                codes=[self.dec(c) for c in d["codes"]],
+                names=[self.dec(n) for n in d["names"]],
+            )
         d = v["$index"]
         obj = isinstance(d["values"], dict) and d["values"].get("$col") == "object"
-        return pd.Index(self._col(d["values"]), name=self.dec(d["name"]), **({"dtype": object} if obj else {}))
+        return pd.Index(
+            self._col(d["values"]),
+            name=self.dec(d["name"]),
+            **({"dtype": object} if obj else {}),
+        )
 
 
 def _object_array(items):
@@ -381,12 +507,16 @@ def _raschpy_class(qualified):
     """The class named in a .rpyz file, only from the raschpy package (loading runs no other code)."""
     module, _, name = qualified.rpartition(".")
     if module.split(".")[0] != "raschpy":
-        raise ValueError(f"the .rpyz file names a class outside RaschPy ({qualified!r}); it was not loaded.")
+        raise ValueError(
+            f"the .rpyz file names a class outside RaschPy ({qualified!r}); it was not loaded."
+        )
     obj = importlib.import_module(module)
     for part in name.split("."):
         obj = getattr(obj, part)
     if not isinstance(obj, type):
-        raise ValueError(f"{qualified!r} in the .rpyz file is not a class; it was not loaded.")
+        raise ValueError(
+            f"{qualified!r} in the .rpyz file is not a class; it was not loaded."
+        )
     return obj
 
 
@@ -443,8 +573,10 @@ def load(path):
             raise ValueError(f"{path} is not a RaschPy .rpyz file.")
         version = int(manifest.get("format_version", 0))
         if version > FORMAT_VERSION:
-            raise ValueError(f"{path} was written in .rpyz format version {version}, newer than this RaschPy "
-                             f"reads ({FORMAT_VERSION}); update RaschPy to load it.")
+            raise ValueError(
+                f"{path} was written in .rpyz format version {version}, newer than this RaschPy "
+                f"reads ({FORMAT_VERSION}); update RaschPy to load it."
+            )
         while version < FORMAT_VERSION:
             manifest = MIGRATIONS[version](manifest)
             version += 1
@@ -452,7 +584,10 @@ def load(path):
     skipped = manifest.get("unsupported") or []
     if skipped:
         shown = ", ".join(f"{s['path']} ({s['type']})" for s in skipped[:10])
-        warnings.warn(f"{len(skipped)} attribute(s) could not be saved and were left out: {shown}"
-                      f"{' ...' if len(skipped) > 10 else ''}. RaschPy recomputes such results when next needed.",
-                      UserWarning, stacklevel=2)
+        warnings.warn(
+            f"{len(skipped)} attribute(s) could not be saved and were left out: {shown}"
+            f"{' ...' if len(skipped) > 10 else ''}. RaschPy recomputes such results when next needed.",
+            UserWarning,
+            stacklevel=2,
+        )
     return obj

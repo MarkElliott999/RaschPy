@@ -117,8 +117,9 @@ def _entries(values, mask, items):
 def _coerce(data):
     """(numbers, the (item, value) pairs of the cells that are not numbers)."""
     numbers = data.apply(pd.to_numeric, errors="coerce")
-    text = _entries(data.to_numpy(dtype=object), data.notna() & numbers.isna(),
-                    data.columns)
+    text = _entries(
+        data.to_numpy(dtype=object), data.notna() & numbers.isna(), data.columns
+    )
     return numbers, text
 
 
@@ -141,8 +142,10 @@ def _pivot_long(raw, index_names, missing):
     scores = pd.to_numeric(raw["Score"], errors="coerce")
     is_text = raw["Score"].notna() & scores.isna()
     text = pd.DataFrame(
-        {"item": raw.loc[is_text, "Item"].to_numpy(),
-         "value": raw.loc[is_text, "Score"].to_numpy()}
+        {
+            "item": raw.loc[is_text, "Item"].to_numpy(),
+            "value": raw.loc[is_text, "Score"].to_numpy(),
+        }
     )
     raw["Score"] = scores
     scored = raw[raw["Score"].notna()]
@@ -218,8 +221,9 @@ def _finish(responses, valid, text):
     the values affected, and split into valid and invalid (all-missing) rows.
     """
     bad = _entries(responses.to_numpy(), responses.notna() & ~valid, responses.columns)
-    _warn_invalid(pd.concat([e for e in (text, bad) if not e.empty] or [bad],
-                            ignore_index=True))
+    _warn_invalid(
+        pd.concat([e for e in (text, bad) if not e.empty] or [bad], ignore_index=True)
+    )
     return _split_valid_invalid(responses.where(valid).astype(float))
 
 
@@ -264,7 +268,10 @@ def _load_facet_tables(tables, item_names, missing, long, facet_name):
     """
     if long:
         raw = pd.concat(
-            [table.assign(**{facet_name: element}) for element, table in tables.items()],
+            [
+                table.assign(**{facet_name: element})
+                for element, table in tables.items()
+            ],
             ignore_index=True,
         )
         responses, text = _pivot_long(raw, [facet_name, "Person"], missing)
@@ -276,8 +283,9 @@ def _load_facet_tables(tables, item_names, missing, long, facet_name):
             numbers[element], text = _coerce(_mark_missing(table, missing))
             texts.append(text)
         responses = pd.concat(numbers.values(), keys=numbers.keys())
-        text = pd.concat([t for t in texts if not t.empty] or texts[:1],
-                         ignore_index=True)
+        text = pd.concat(
+            [t for t in texts if not t.empty] or texts[:1], ignore_index=True
+        )
     return _full_facet_grid(responses, facet_name), text
 
 
@@ -285,8 +293,10 @@ def _full_facet_grid(responses, facet_name):
     """Reindex to every (facet element, person) combination, filling with NaN."""
     responses.index = responses.index.set_names([facet_name, "Person"])
     full_idx = pd.MultiIndex.from_product(
-        [responses.index.get_level_values(0).unique(),
-         responses.index.get_level_values(1).unique()],
+        [
+            responses.index.get_level_values(0).unique(),
+            responses.index.get_level_values(1).unique(),
+        ],
         names=[facet_name, "Person"],
     )
     responses = responses.reindex(full_idx)
@@ -307,6 +317,7 @@ def _mfrm_finish(responses, max_score, text, sort=True):
 # ---------------------------------------------------------------------------
 # Public loaders
 # ---------------------------------------------------------------------------
+
 
 def loadup_slm(
     filename,

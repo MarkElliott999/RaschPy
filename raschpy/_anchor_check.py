@@ -35,7 +35,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import chi2, f as fdist, nct, norm, t as tdist
 
-from raschpy._anchors import AnchorSet, threshold_label
+from raschpy._anchors import AnchorSet
 
 
 def corrected_reject(p, alpha, correction):
@@ -58,7 +58,9 @@ def corrected_reject(p, alpha, correction):
         if ok:
             rej[order[: max(ok) + 1]] = True
     else:
-        raise ValueError(f"correction must be 'bh', 'holm' or None, got {correction!r}.")
+        raise ValueError(
+            f"correction must be 'bh', 'holm' or None, got {correction!r}."
+        )
     return {a: bool(r) for a, r in zip(names, rej)}
 
 
@@ -107,8 +109,21 @@ class AnchorCheck:
 
     _DELTA_DEFAULT = 0.1  # median category widths, as per_rater_model_selection's delta
 
-    def __init__(self, model, anchors, estimation, alpha=0.05, correction="bh", min_effect=0.0, min_anchors=2,
-                 threshold_constant=None, previous=None, delta=None, delta_units="width", report="final"):
+    def __init__(
+        self,
+        model,
+        anchors,
+        estimation,
+        alpha=0.05,
+        correction="bh",
+        min_effect=0.0,
+        min_anchors=2,
+        threshold_constant=None,
+        previous=None,
+        delta=None,
+        delta_units="width",
+        report="final",
+    ):
         from raschpy.mfrm import MFRM
 
         if not isinstance(anchors, AnchorSet):
@@ -116,9 +131,13 @@ class AnchorCheck:
         facets = list(model.facet_names)
         unknown = [a for a in anchors.original + anchors.anchors if a not in facets]
         if unknown:
-            raise ValueError(f"anchors: unknown {model.facet_label} {sorted(set(unknown))}.")
+            raise ValueError(
+                f"anchors: unknown {model.facet_label} {sorted(set(unknown))}."
+            )
         if len(anchors.anchors) < 2:
-            raise ValueError(f"anchors: at least 2 {model.facets_label} are needed to check their agreement.")
+            raise ValueError(
+                f"anchors: at least 2 {model.facets_label} are needed to check their agreement."
+            )
         if estimation not in ("cp-full-rcl", "cpat-rcl", "cml"):
             raise ValueError(
                 f"check_anchor_homogeneity's joint-fit check needs estimation='cp-full-rcl', 'cpat-rcl' or 'cml', "
@@ -132,15 +151,24 @@ class AnchorCheck:
         if not np.isscalar(d) or d < 0:
             raise ValueError("delta must be a number >= 0.")
         self.model, self.anchors, self.estimation = model, anchors, estimation
-        self.settings = dict(alpha=alpha, correction=correction, min_effect=float(min_effect),
-                             min_anchors=int(min_anchors), threshold_constant=threshold_constant, delta=delta,
-                             delta_units=delta_units, report=report)
+        self.settings = dict(
+            alpha=alpha,
+            correction=correction,
+            min_effect=float(min_effect),
+            min_anchors=int(min_anchors),
+            threshold_constant=threshold_constant,
+            delta=delta,
+            delta_units=delta_units,
+            report=report,
+        )
         self._tol = {"delta": float(d)}
         self._tol_defaulted = {"delta"} if delta is None else set()
         self._unit = None
         self._widths_unusable = False
         self._panel, self._panel_ctx = {}, None
-        self._sel = {}  # (subset, delta) -> per_rater_model_selection table (the pattern step)
+        self._sel = (
+            {}
+        )  # (subset, delta) -> per_rater_model_selection table (the pattern step)
         self.previous = previous
         self.items = list(model.responses.columns)
         self.K = int(model.max_score)
@@ -149,12 +177,18 @@ class AnchorCheck:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             self._sub = MFRM(
-                X, model.max_score, validate=False,
+                X,
+                model.max_score,
+                validate=False,
                 facet=model.facet if model.facet_label != "facet element" else None,
-                facet_plural=model.facets if model.facet_label != "facet element" else None,
+                facet_plural=(
+                    model.facets if model.facet_label != "facet element" else None
+                ),
             )
         # the sandwich's small-sample correction: check_anchor_homogeneity(se_correction=), set on the model for the call
-        self._sub._se_correction_opt = getattr(model, "_se_correction_opt", "kauermann-carroll")
+        self._sub._se_correction_opt = getattr(
+            model, "_se_correction_opt", "kauermann-carroll"
+        )
         self._names = list(self._sub.facet_names)
         # persons in the anchors' responses: the sandwich covariance sums one score per person, so the Wald tests
         # take Hotelling-type F / t references with persons - 1 df (a chi-squared reference is liberal with few)
@@ -176,8 +210,12 @@ class AnchorCheck:
             self._full_report()
         self.notes += self._warnings
         if self._warnings:
-            warnings.warn("check_anchor_homogeneity: " + " ".join(w[0].upper() + w[1:] for w in self._warnings),
-                          UserWarning, stacklevel=3)
+            warnings.warn(
+                "check_anchor_homogeneity: "
+                + " ".join(w[0].upper() + w[1:] for w in self._warnings),
+                UserWarning,
+                stacklevel=3,
+            )
 
     # ---- Wald and close-fit references ------------------------------------------------------------------------
     def _wald_p(self, W, df):
@@ -200,8 +238,13 @@ class AnchorCheck:
             return self._z_p(t)
         nc = tol * self._unit / se
         with np.errstate(all="ignore"):
-            p = float(nct.sf(t, max(self.n_persons - 1, 1), nc) + nct.cdf(-t, max(self.n_persons - 1, 1), nc))
-        if not np.isfinite(p):  # scipy's noncentral t fails far in the tail; there df is large: the normal tail
+            p = float(
+                nct.sf(t, max(self.n_persons - 1, 1), nc)
+                + nct.cdf(-t, max(self.n_persons - 1, 1), nc)
+            )
+        if not np.isfinite(
+            p
+        ):  # scipy's noncentral t fails far in the tail; there df is large: the normal tail
             p = float(norm.sf(t - nc) + norm.cdf(-t - nc))
         return min(max(p, 0.0), 1.0)
 
@@ -215,19 +258,28 @@ class AnchorCheck:
             fac = list(m.facet_names)
             aidx = sorted(fac.index(a) for a in anchors)
             reps = ["global" if i in aidx else "matrix" for i in range(len(fac))]
-            cuts = AnchorSet(list(anchors), {a: c for a, c in self.anchors.cuts.items() if a in anchors}).design_cuts(
-                fac, self.items, self.K)
+            cuts = AnchorSet(
+                list(anchors),
+                {a: c for a, c in self.anchors.cuts.items() if a in anchors},
+            ).design_cuts(fac, self.items, self.K)
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 if self._panel_ctx is None:
-                    self._panel_ctx = m._mixed_context(self.estimation, self.settings["threshold_constant"], {})
-                design, fit, _ = m._mixed_fit_core(self._panel_ctx, reps, aidx, cuts or None)
-                self._panel[key] = np.diff(m._mixed_quantities(design, fit["theta"])["thresholds"])
+                    self._panel_ctx = m._mixed_context(
+                        self.estimation, self.settings["threshold_constant"], {}
+                    )
+                design, fit, _ = m._mixed_fit_core(
+                    self._panel_ctx, reps, aidx, cuts or None
+                )
+                self._panel[key] = np.diff(
+                    m._mixed_quantities(design, fit["theta"])["thresholds"]
+                )
         return self._panel[key]
 
     def _pattern_unit(self, S):
         """Logits per unit of delta for the pattern test of subset S: the median category width of the joint fit
-        anchored on S (the set a calibration would then use); the global-effect unit where that is not usable."""
+        anchored on S (the set a calibration would then use); the global-effect unit where that is not usable.
+        """
         if self.settings["delta_units"] == "logits" or self._widths_unusable:
             return self._unit
         w = self._panel_widths(S)
@@ -243,32 +295,53 @@ class AnchorCheck:
         self._unit = 1.0
         if self.settings["delta_units"] == "logits":
             return
-        widths = self._panel_widths(list(self.anchors.anchors)) if self.K >= 2 else np.array([])
+        widths = (
+            self._panel_widths(list(self.anchors.anchors))
+            if self.K >= 2
+            else np.array([])
+        )
         if len(widths) and (widths > 0).all():
             self._unit = float(np.median(widths))
             return
-        why = ("the maximum score is 1, so there are no category widths" if not len(widths) else
-               f"the anchors' thresholds are disordered (category widths {np.round(widths, 2).tolist()})")
-        if not any(self._tol.values()):  # delta=0: no tolerance to measure, and no widths to report
+        why = (
+            "the maximum score is 1, so there are no category widths"
+            if not len(widths)
+            else f"the anchors' thresholds are disordered (category widths {np.round(widths, 2).tolist()})"
+        )
+        if not any(
+            self._tol.values()
+        ):  # delta=0: no tolerance to measure, and no widths to report
             self._widths_unusable = True
             return
-        given = [k for k in self._tol if k not in self._tol_defaulted and self._tol[k] > 0]
+        given = [
+            k for k in self._tol if k not in self._tol_defaulted and self._tol[k] > 0
+        ]
         if given:
-            raise ValueError(f"check_anchor_homogeneity: delta_units='width', but {why}; give delta in logits "
-                             "with delta_units='logits'.")
-        warnings.warn(f"check_anchor_homogeneity: the default tolerance is in median category widths, but {why}, "
-                      "so the check has no tolerance (plain tests). To use one, give delta in logits with "
-                      "delta_units='logits'.", UserWarning, stacklevel=4)
+            raise ValueError(
+                f"check_anchor_homogeneity: delta_units='width', but {why}; give delta in logits "
+                "with delta_units='logits'."
+            )
+        warnings.warn(
+            f"check_anchor_homogeneity: the default tolerance is in median category widths, but {why}, "
+            "so the check has no tolerance (plain tests). To use one, give delta in logits with "
+            "delta_units='logits'.",
+            UserWarning,
+            stacklevel=4,
+        )
         self._tol = {k: 0.0 for k in self._tol}
         self._widths_unusable = True
-
 
     # ---- fits ------------------------------------------------------------------------------------------------
     def _check_connected(self):
         """Each pair of anchors must share persons (their responses are compared through them)."""
         X = self._sub.responses
         rated = {a: set(X.loc[a].dropna(how="all").index) for a in self._names}
-        thin = [(a, b) for i, a in enumerate(self._names) for b in self._names[i + 1:] if not rated[a] & rated[b]]
+        thin = [
+            (a, b)
+            for i, a in enumerate(self._names)
+            for b in self._names[i + 1 :]
+            if not rated[a] & rated[b]
+        ]
         if thin:
             self.notes.append(
                 f"Anchor pairs with no persons in common: {thin}. They are compared only through the other anchors."
@@ -278,25 +351,37 @@ class AnchorCheck:
         """The joint fit of the anchors' responses with representations reps {name: rep} (default 'global'), the
         anchors frame and the cut cells of aset (for anchors in frame). Cached."""
         models = [reps.get(n, "global") for n in self._names]
-        cuts = AnchorSet(list(frame), {a: c for a, c in aset.cuts.items() if a in frame}).design_cuts(
-            self._names, self.items, self.K)
+        cuts = AnchorSet(
+            list(frame), {a: c for a, c in aset.cuts.items() if a in frame}
+        ).design_cuts(self._names, self.items, self.K)
         aidx = sorted(self._names.index(a) for a in frame)
-        key = (tuple(models), tuple(aidx), tuple(sorted((r, tuple(c)) for r, c in cuts.items())), matrices)
+        key = (
+            tuple(models),
+            tuple(aidx),
+            tuple(sorted((r, tuple(c)) for r, c in cuts.items())),
+            matrices,
+        )
         if key not in self._fits:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 # the check's tests are validated on the anchors' average frame (an anchor that moves off 'global'
                 # is read against the average of the anchors, those held on 'global' included)
-                design, fit, stored = self._sub._mixed_fit_core(self._ctx, models, aidx, cuts or None,
-                                                                frame="average")
-                crit = self._sub._mixed_criteria(self._ctx, design, fit,
-                                                 matrices=matrices and self.estimation != "cml")
+                design, fit, stored = self._sub._mixed_fit_core(
+                    self._ctx, models, aidx, cuts or None, frame="average"
+                )
+                crit = self._sub._mixed_criteria(
+                    self._ctx,
+                    design,
+                    fit,
+                    matrices=matrices and self.estimation != "cml",
+                )
             self._fits[key] = (design, fit, stored, crit)
         return self._fits[key]
 
     def _covariance(self, design, fit, stored):
         """Sandwich covariance of the fit's coordinates (as calibrate(model='mixed')'s standard errors, with the
-        Kauermann-Carroll correction when check_anchor_homogeneity(se_correction='kauermann-carroll'))."""
+        Kauermann-Carroll correction when check_anchor_homogeneity(se_correction='kauermann-carroll')).
+        """
         from raschpy import _esf, _rcl
 
         R, I, K = design.R, design.I, design.K
@@ -310,23 +395,35 @@ class AnchorCheck:
         if self.estimation == "cml":
             Bfull = np.zeros((len(theta), len(theta)))
             Bfull[ix] = Binv
-            _, meat = _esf.cml_sandwich(stored["X"], J, b.ravel(), [K] * (R * I), hessian=stored["hessian"],
-                                        small_sample=kc, kc_scores=self._sub._kc_scores, bread_inv=Bfull)
+            _, meat = _esf.cml_sandwich(
+                stored["X"],
+                J,
+                b.ravel(),
+                [K] * (R * I),
+                hessian=stored["hessian"],
+                small_sample=kc,
+                kc_scores=self._sub._kc_scores,
+                bread_inv=Bfull,
+            )
         else:
             X3 = self._ctx["X3"]
             split = stored.get("split", [])
             empty = None if self.estimation == "cpat-rcl" else self._ctx["empty"]
-            G = (_rcl.person_grid_scores(b, X3, K, split) if empty is None
-                 else _rcl.full_person_grid_scores(b, X3, K, split, empty))
+            G = (
+                _rcl.person_grid_scores(b, X3, K, split)
+                if empty is None
+                else _rcl.full_person_grid_scores(b, X3, K, split, empty)
+            )
             U = G.reshape(G.shape[0], -1) @ J
             if kc:
                 U = U.copy()
-                U[:, free] = _rcl.kc_grid_scores(U[:, free], b, X3, K, J[:, free], Binv, split, empty)
+                U[:, free] = _rcl.kc_grid_scores(
+                    U[:, free], b, X3, K, J[:, free], Binv, split, empty
+                )
             meat = U.T @ U
         V = np.zeros((len(theta), len(theta)))
         V[ix] = Binv @ meat[ix] @ Binv
         return V
-
 
     # ---- overall test ----------------------------------------------------------------------------------------
     def _overall(self):
@@ -339,7 +436,11 @@ class AnchorCheck:
         free = [a for a in frame if a not in aset.cuts]
         small = self._fit({}, frame, aset, matrices=True)
         rows = {}
-        for alt in ("items", "thresholds") if len(free) >= 2 or (free and len(frame) > len(free)) else ():
+        for alt in (
+            ("items", "thresholds")
+            if len(free) >= 2 or (free and len(frame) > len(free))
+            else ()
+        ):
             large = self._fit({a: alt for a in free}, frame, aset, matrices=True)
             cS, cL = small[3], large[3]
             # nothing to test when the frame fixes the free anchors' effects (e.g. one free anchor)
@@ -354,8 +455,12 @@ class AnchorCheck:
                 B = np.hstack([Cb, null_space(Cb.T)])
                 if B.shape[1] == Cb.shape[1]:
                     continue
-                r = _selection.composite_lr_core(2.0 * (cL["ll"] - cS["ll"]), B.T @ cL["H"] @ B,
-                                                 B.T @ cL["J"] @ B, Cb.shape[1])
+                r = _selection.composite_lr_core(
+                    2.0 * (cL["ll"] - cS["ll"]),
+                    B.T @ cL["H"] @ B,
+                    B.T @ cL["J"] @ B,
+                    Cb.shape[1],
+                )
                 rows[alt] = dict(Statistic=r["statistic"], df=r["df"], p=r["p"])
         sev = self._severity(aset, {})
         rows["global effect"] = dict(Statistic=sev["wald"], df=sev["df"], p=sev["p"])
@@ -381,25 +486,34 @@ class AnchorCheck:
         for a in frame:
             c = L[a] - np.mean([L[b] for b in frame if b != a], axis=0)
             shift, se = float(c @ th), float(np.sqrt(max(c @ V @ c, 1e-300)))
-            out[a] = dict(shift=shift, se=se, z=shift / se, p=self._close_p(shift, se, self._tol["delta"]),
-                          pull=shift / len(frame))
+            out[a] = dict(
+                shift=shift,
+                se=se,
+                z=shift / se,
+                p=self._close_p(shift, se, self._tol["delta"]),
+                pull=shift / len(frame),
+            )
         C = np.array([L[a] - L[frame[0]] for a in frame[1:]])
         est, Vc = C @ th, C @ V @ C.T
         ev, Q = np.linalg.eigh((Vc + Vc.T) / 2)
         keep = ev > 1e-10 * max(ev.max(), 1e-300)
         z = Q[:, keep].T @ est
-        W = float((z ** 2 / ev[keep]).sum())
-        return dict(anchors=out, wald=W, df=int(keep.sum()), p=self._wald_p(W, int(keep.sum())))
-
+        W = float((z**2 / ev[keep]).sum())
+        return dict(
+            anchors=out, wald=W, df=int(keep.sum()), p=self._wald_p(W, int(keep.sum()))
+        )
 
     # ---- global effect ---------------------------------------------------------------------------------------
     def _global_fit(self):
         """The anchors' global effects with every anchor on 'matrix' (each keeps its own pattern over items and
         thresholds), no cuts: (names, global effects, their covariance, responses per anchor). A contrast of global
-        effects does not depend on which anchors define the zero point, so one fit serves every subset."""
+        effects does not depend on which anchors define the zero point, so one fit serves every subset.
+        """
         if self._gfit is None:
             A = list(self.anchors.anchors)
-            design, fit, stored, _ = self._fit({a: "matrix" for a in A}, A, AnchorSet(A))
+            design, fit, stored, _ = self._fit(
+                {a: "matrix" for a in A}, A, AnchorSet(A)
+            )
             V = self._covariance(design, fit, stored)
             oL = design.off[2]
             L = np.array([design.M[oL + self._names.index(a)] for a in A])
@@ -421,7 +535,9 @@ class AnchorCheck:
             c[i] = 1.0
             shift, se = float(c @ ge), float(np.sqrt(max(c @ Vg @ c, 1e-300)))
             out[i] = [shift, se, self._close_p(shift, se, tol)]
-        rej = corrected_reject({i: v[2] for i, v in out.items()}, st["alpha"], st["correction"])
+        rej = corrected_reject(
+            {i: v[2] for i, v in out.items()}, st["alpha"], st["correction"]
+        )
         for i in out:
             out[i].append(bool(rej[i] and abs(out[i][0]) >= st["min_effect"]))
         return not any(v[3] for v in out.values()), out
@@ -449,11 +565,16 @@ class AnchorCheck:
                     break
         else:
             found = set()
-            for start in [tuple(range(n))] + [tuple(j for j in range(n) if j != i) for i in range(n)]:
+            for start in [tuple(range(n))] + [
+                tuple(j for j in range(n) if j != i) for i in range(n)
+            ]:
                 S = start
                 while len(S) >= m0 and not test(S):
                     res = tested[S][1]
-                    worst = min((i for i in S if res[i][3]), key=lambda i: (res[i][2], -abs(res[i][0])))
+                    worst = min(
+                        (i for i in S if res[i][3]),
+                        key=lambda i: (res[i][2], -abs(res[i][0])),
+                    )
                     S = tuple(j for j in S if j != worst)
                 if len(S) >= m0 and test(S):
                     found.add(S)
@@ -467,16 +588,31 @@ class AnchorCheck:
             return v
 
         zero = {S: float((w(S) - wall) @ ge) for S in best}
-        best.sort(key=lambda S: (round(abs(zero[S]), 12), float(np.ptp(ge[list(S)])), -int(marks[list(S)].sum())))
+        best.sort(
+            key=lambda S: (
+                round(abs(zero[S]), 12),
+                float(np.ptp(ge[list(S)])),
+                -int(marks[list(S)].sum()),
+            )
+        )
         near = False
         if len(best) >= 2:
             S1, S2 = best[:2]
             c = np.sign(zero[S1]) * (w(S1) - wall) - np.sign(zero[S2]) * (w(S2) - wall)
-            near = abs(abs(zero[S1]) - abs(zero[S2])) < float(np.sqrt(max(c @ Vg @ c, 1e-300)))
-        return dict(sets=[[A[i] for i in S] for S in best], zero_shift=[zero[S] for S in best], near_tie=near,
-                    exhaustive=exhaustive, tol=tol,
-                    tested={tuple(A[i] for i in S): (ok, {A[i]: v for i, v in res.items()})
-                            for S, (ok, res) in tested.items()})
+            near = abs(abs(zero[S1]) - abs(zero[S2])) < float(
+                np.sqrt(max(c @ Vg @ c, 1e-300))
+            )
+        return dict(
+            sets=[[A[i] for i in S] for S in best],
+            zero_shift=[zero[S] for S in best],
+            near_tie=near,
+            exhaustive=exhaustive,
+            tol=tol,
+            tested={
+                tuple(A[i] for i in S): (ok, {A[i]: v for i, v in res.items()})
+                for S, (ok, res) in tested.items()
+            },
+        )
 
     # ---- pattern ------------------------------------------------------------------------------------------------
     def _grid_fit(self):
@@ -484,7 +620,9 @@ class AnchorCheck:
         their covariance."""
         if self._grid is None:
             A = list(self.anchors.anchors)
-            design, fit, stored, _ = self._fit({a: "matrix" for a in A}, A, AnchorSet(A))
+            design, fit, stored, _ = self._fit(
+                {a: "matrix" for a in A}, A, AnchorSet(A)
+            )
             th = fit["theta"]
             b = np.asarray(design.grid(th), float).reshape(design.R, -1)
             J = design.grid_jacobian(th)
@@ -500,7 +638,10 @@ class AnchorCheck:
 
     def _cells(self, kind, lab):
         """Index into an (I, K) array for an item, threshold or (item, threshold) label."""
-        th = lambda t: int(str(t).split()[-1]) - 1
+
+        def th(t):
+            return int(str(t).split()[-1]) - 1
+
         if kind == "item":
             return np.s_[self.items.index(lab), :]
         if kind == "threshold":
@@ -538,7 +679,9 @@ class AnchorCheck:
             v = vdiag[[ia * n + c for c in cells]]
             wt = np.where(v > 0, 1.0 / np.where(v > 0, v, 1.0), 0.0)
             wt = wt / wt.sum() if wt.sum() > 0 else np.full(m, 1.0 / m)
-            C = (np.eye(m) - np.outer(np.ones(m), wt)) @ C  # the weighted mean departure (global effect) removed
+            C = (
+                np.eye(m) - np.outer(np.ones(m), wt)
+            ) @ C  # the weighted mean departure (global effect) removed
             sw = np.sqrt(wt)
             z = sw * (C @ b.ravel())
             Sz = (sw[:, None] * (C @ Vb @ C.T)) * sw[None, :]
@@ -548,7 +691,11 @@ class AnchorCheck:
             Q = float(z @ z)
             mu = z / max(np.linalg.norm(z), 1e-300) * tol
             p = nc_weighted_chi2_sf(Q, lam, (U.T @ mu) ** 2 / lam)
-            out[a] = (float(np.sqrt(Q)), float(np.sqrt(max(Q - lam.sum(), 0.0))), float(p))
+            out[a] = (
+                float(np.sqrt(Q)),
+                float(np.sqrt(max(Q - lam.sum(), 0.0))),
+                float(p),
+            )
         return out
 
     def _selection(self, S, d):
@@ -563,19 +710,37 @@ class AnchorCheck:
 
             st, m = self.settings, self.model
             unit = self._pattern_unit(S)
-            tol = (dict(delta=d * unit, delta_max=2 * d * unit, delta_units="logits") if d > 0
-                   else dict(delta=0.0, delta_max=0.0, stretch_delta=0.0))
-            aset = AnchorSet(list(S), {a: c for a, c in self.anchors.cuts.items() if a in S})
+            tol = (
+                dict(delta=d * unit, delta_max=2 * d * unit, delta_units="logits")
+                if d > 0
+                else dict(delta=0.0, delta_max=0.0, stretch_delta=0.0)
+            )
+            aset = AnchorSet(
+                list(S), {a: c for a, c in self.anchors.cuts.items() if a in S}
+            )
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                sub = MFRM(m.responses.loc[list(S)], m.max_score, validate=False,
-                           facet=m.facet if m.facet_label != "facet element" else None,
-                           facet_plural=m.facets if m.facet_label != "facet element" else None)
-                sub._se_correction_opt = getattr(m, "_se_correction_opt", "kauermann-carroll")
+                sub = MFRM(
+                    m.responses.loc[list(S)],
+                    m.max_score,
+                    validate=False,
+                    facet=m.facet if m.facet_label != "facet element" else None,
+                    facet_plural=m.facets if m.facet_label != "facet element" else None,
+                )
+                sub._se_correction_opt = getattr(
+                    m, "_se_correction_opt", "kauermann-carroll"
+                )
                 self._sel[key] = sub.per_rater_model_selection(
-                    anchors=aset, scheme="one-pass", estimation=self.estimation,
-                    threshold_constant=st["threshold_constant"], alpha=st["alpha"], min_effect=st["min_effect"],
-                    se_correction=sub._se_correction_opt, progress=False, **tol)
+                    anchors=aset,
+                    scheme="one-pass",
+                    estimation=self.estimation,
+                    threshold_constant=st["threshold_constant"],
+                    alpha=st["alpha"],
+                    min_effect=st["min_effect"],
+                    se_correction=sub._se_correction_opt,
+                    progress=False,
+                    **tol,
+                )
         return self._sel[key]
 
     def _pattern_table(self, S, d):
@@ -583,17 +748,22 @@ class AnchorCheck:
         (information-weighted, _pattern_test) in the unit of the fit anchored on S. 'Representation': what
         per_rater_model_selection's steps choose for the member on S's responses (_selection); pattern free when
         that is not 'global'. A member with cells cut stays on 'global' in the selection (cuts need it), so it is
-        tested instead by the close-fit RMS test over its cells not cut ('p', corrected across such members)."""
+        tested instead by the close-fit RMS test over its cells not cut ('p', corrected across such members).
+        """
         st = self.settings
         unit = self._pattern_unit(S)
         res = self._pattern_test(S, d * unit)
-        t = pd.DataFrame({a: {"RMS": r[0], "RMS (bias-corrected)": r[1]} for a, r in res.items()}).T.astype(float)
+        t = pd.DataFrame(
+            {a: {"RMS": r[0], "RMS (bias-corrected)": r[1]} for a, r in res.items()}
+        ).T.astype(float)
         if st["delta_units"] == "width" and not self._widths_unusable:
             t["RMS (widths)"] = t["RMS (bias-corrected)"] / unit
         cut = [a for a in S if a in self.anchors.cuts]
         sel = self._selection(S, d)
-        t["Representation"] = [("global (cells cut)" if a in cut else str(sel.loc[a, "Representation"]))
-                               for a in t.index]
+        t["Representation"] = [
+            ("global (cells cut)" if a in cut else str(sel.loc[a, "Representation"]))
+            for a in t.index
+        ]
         free = {a: t.loc[a, "Representation"] != "global" for a in t.index}
         if cut:
             pc = {a: res[a][2] for a in cut}
@@ -617,17 +787,35 @@ class AnchorCheck:
         full = self._subset_test(tuple(range(len(A))), self._tol["delta"])[1]
         first = gc["sets"][0] if gc["sets"] else A
         self.global_effects = pd.DataFrame(
-            {A[i]: {"Shift": v[0], "SE": v[1], "p": v[2], "Flagged": v[3], "In suggested set": A[i] in first}
-             for i, v in full.items()}).T
+            {
+                A[i]: {
+                    "Shift": v[0],
+                    "SE": v[1],
+                    "p": v[2],
+                    "Flagged": v[3],
+                    "In suggested set": A[i] in first,
+                }
+                for i, v in full.items()
+            }
+        ).T
         self.global_effects.index.name = f
-        tolstr = (f"delta={self._tol['delta']:g} {'width' if st['delta_units'] == 'width' else 'logits'}"
-                  if self._tol["delta"] > 0 else "no tolerance")
+        tolstr = (
+            f"delta={self._tol['delta']:g} {'width' if st['delta_units'] == 'width' else 'logits'}"
+            if self._tol["delta"] > 0
+            else "no tolerance"
+        )
         sets = gc["sets"] or [A]
         if not gc["sets"]:
             self._warnings.append(
                 f"no set of at least min_anchors={max(st['min_anchors'], 2)} anchors agrees in global effect "
-                f"({tolstr})" + (": with two anchors the data can't say which one is off" if len(A) == 2 else "")
-                + ". Choose a different anchor set; the pattern table is for the anchors as given.")
+                f"({tolstr})"
+                + (
+                    ": with two anchors the data can't say which one is off"
+                    if len(A) == 2
+                    else ""
+                )
+                + ". Choose a different anchor set; the pattern table is for the anchors as given."
+            )
         self.ties, self.pattern_ties, rows = [], [], []
         for k, S in enumerate(sets):
             idx = [A.index(a) for a in S]
@@ -640,46 +828,96 @@ class AnchorCheck:
                 c[A.index(a)] = 1.0
                 shift, se = float(c @ ge), float(np.sqrt(max(c @ Vg @ c, 1e-300)))
                 p = self._close_p(shift, se, self._tol["delta"])
-                aset = aset.drop(a, source="suggested", reason="global effect", shift=shift, se=se, p=p)
+                aset = aset.drop(
+                    a,
+                    source="suggested",
+                    reason="global effect",
+                    shift=shift,
+                    se=se,
+                    p=p,
+                )
                 if k == 0:
-                    rows.append({f: a, "Action": "drop", "Reason": "global effect", "Shift": shift, "SE": se,
-                                 "p": p, "Pull on zero point": shift / (len(S) + 1)})
+                    rows.append(
+                        {
+                            f: a,
+                            "Action": "drop",
+                            "Reason": "global effect",
+                            "Shift": shift,
+                            "SE": se,
+                            "p": p,
+                            "Pull on zero point": shift / (len(S) + 1),
+                        }
+                    )
             pt = self._pattern_table(S, self._tol["delta"])
             for a in S:
                 if pt.loc[a, "Pattern free"] and a not in aset.pattern_free:
-                    ev = dict(rms=float(pt.loc[a, "RMS (bias-corrected)"]),
-                              representation=pt.loc[a, "Representation"])
+                    ev = dict(
+                        rms=float(pt.loc[a, "RMS (bias-corrected)"]),
+                        representation=pt.loc[a, "Representation"],
+                    )
                     if "p" in pt and pd.notna(pt.loc[a, "p"]):
                         ev["p"] = float(pt.loc[a, "p"])
-                    aset = aset.free_pattern(a, source="suggested", reason="pattern", **ev)
+                    aset = aset.free_pattern(
+                        a, source="suggested", reason="pattern", **ev
+                    )
                     if k == 0:
-                        rows.append({f: a, "Action": "free pattern", "Reason": "pattern", "RMS": ev["rms"],
-                                     "p": ev.get("p", np.nan), "Representation": ev["representation"]})
+                        rows.append(
+                            {
+                                f: a,
+                                "Action": "free pattern",
+                                "Reason": "pattern",
+                                "RMS": ev["rms"],
+                                "p": ev.get("p", np.nan),
+                                "Representation": ev["representation"],
+                            }
+                        )
             self.ties.append(aset)
             self.pattern_ties.append(pt)
         self.suggested, self.pattern = self.ties[0], self.pattern_ties[0]
-        cols = [f, "Action", "Reason", "Shift", "SE", "RMS", "p", "Representation", "Pull on zero point"]
+        cols = [
+            f,
+            "Action",
+            "Reason",
+            "Shift",
+            "SE",
+            "RMS",
+            "p",
+            "Representation",
+            "Pull on zero point",
+        ]
         self.suggestions = pd.DataFrame(rows, columns=cols).dropna(axis=1, how="all")
         free = list(self.suggested.pattern_free)
         S = first
         if len(sets) > 1:
-            msg = (f"{len(sets)} sets tie as the largest agreeing in global effect ({tolstr}), ranked by the shift of "
-                   "the zero point from the average of all the anchors given, then the range of their global "
-                   "effects, then their number of responses: " + " or ".join("{" + ", ".join(s) + "}" for s in sets)
-                   + "; apply_suggested(choice=k) applies the k-th (0 the first).")
+            msg = (
+                f"{len(sets)} sets tie as the largest agreeing in global effect ({tolstr}), ranked by the shift of "
+                "the zero point from the average of all the anchors given, then the range of their global "
+                "effects, then their number of responses: "
+                + " or ".join("{" + ", ".join(s) + "}" for s in sets)
+                + "; apply_suggested(choice=k) applies the k-th (0 the first)."
+            )
             if gc["near_tie"]:
-                msg += (" The first two are a near tie (their zero-point shifts differ by less than one standard "
-                        "error): choose between them on substantive grounds.")
+                msg += (
+                    " The first two are a near tie (their zero-point shifts differ by less than one standard "
+                    "error): choose between them on substantive grounds."
+                )
             self._warnings.append(msg)
         if free and len(free) == len(S):
             self.notes.append(
                 "every anchor in the suggested set differs from the others in pattern: the zero point rests on their "
                 "global effects alone, and the instrument's pattern on their average"
-                + (" (with two anchors the data can't say which one is off)" if len(S) == 2 else "") + ".")
+                + (
+                    " (with two anchors the data can't say which one is off)"
+                    if len(S) == 2
+                    else ""
+                )
+                + "."
+            )
         if 2 * len(S) < len(A) and gc["sets"]:
             self._warnings.append(
                 f"the suggested set keeps {len(S)} of the {len(A)} anchors given: check that it is a suitable "
-                "reference for the scale.")
+                "reference for the scale."
+            )
 
     # ---- report='full' ---------------------------------------------------------------------------------------
     def _full_report(self):
@@ -689,21 +927,45 @@ class AnchorCheck:
         rows = []
         for S, (ok, res) in self.global_core["tested"].items():
             for a, (shift, se, p, flag) in res.items():
-                rows.append({"Subset": S, "Size": len(S), "Agrees": ok, f: a, "Shift": shift, "SE": se, "p": p,
-                             "Flagged": flag})
-        self.subsets = pd.DataFrame(rows, columns=["Subset", "Size", "Agrees", f, "Shift", "SE", "p", "Flagged"])
-        if self._widths_unusable:  # no category widths to measure tolerances in (a warning said so)
+                rows.append(
+                    {
+                        "Subset": S,
+                        "Size": len(S),
+                        "Agrees": ok,
+                        f: a,
+                        "Shift": shift,
+                        "SE": se,
+                        "p": p,
+                        "Flagged": flag,
+                    }
+                )
+        self.subsets = pd.DataFrame(
+            rows, columns=["Subset", "Size", "Agrees", f, "Shift", "SE", "p", "Flagged"]
+        )
+        if (
+            self._widths_unusable
+        ):  # no category widths to measure tolerances in (a warning said so)
             return
         d0 = self._tol["delta"] or self._DELTA_DEFAULT
-        levels = ((0.1, 0.15, 0.2, 0.3) if st["delta_units"] == "width"
-                  else tuple(round(d0 * x, 6) for x in (1, 1.5, 2, 3)))
+        levels = (
+            (0.1, 0.15, 0.2, 0.3)
+            if st["delta_units"] == "width"
+            else tuple(round(d0 * x, 6) for x in (1, 1.5, 2, 3))
+        )
         prof = []
         for d in levels:
             gc = self._global_search(d)
             S = gc["sets"][0] if gc["sets"] else list(self.anchors.anchors)
             pt = self._pattern_table(S, d)
-            prof.append({"delta": d, "Anchors": list(S), "Pattern free": list(pt.index[pt["Pattern free"]]),
-                         "Tied sets": len(gc["sets"]), "Agrees in global effect": bool(gc["sets"])})
+            prof.append(
+                {
+                    "delta": d,
+                    "Anchors": list(S),
+                    "Pattern free": list(pt.index[pt["Pattern free"]]),
+                    "Tied sets": len(gc["sets"]),
+                    "Agrees in global effect": bool(gc["sets"]),
+                }
+            )
         self.profile = pd.DataFrame(prof).set_index("delta")
 
     # ---- actions ---------------------------------------------------------------------------------------------
@@ -737,51 +999,90 @@ class AnchorCheck:
     def apply_suggested(self, choice=0):
         """A new check on the suggested anchor set; choice=k: the k-th of tied sets (ties, ranked; 0 the first)."""
         if not 0 <= int(choice) < len(self.ties):
-            raise ValueError(f"choice must be 0 to {len(self.ties) - 1}: {len(self.ties)} suggested set(s).")
+            raise ValueError(
+                f"choice must be 0 to {len(self.ties) - 1}: {len(self.ties)} suggested set(s)."
+            )
         return self._new(self.ties[int(choice)])
 
     # ---- report ----------------------------------------------------------------------------------------------
     def __repr__(self):
-        fmt_p = lambda p: "      " if pd.isna(p) else ("< 0.001" if p < 0.001 else f"= {p:.3f}")
+        def fmt_p(p):
+            return (
+                "      " if pd.isna(p) else ("< 0.001" if p < 0.001 else f"= {p:.3f}")
+            )
+
         st = self.settings
         corr = {"bh": "BH", "holm": "Holm", None: "no correction"}[st["correction"]]
-        out = [f"Anchor check ({self.estimation}, the anchors' responses only)", f"  {self.anchors!r}"]
+        out = [
+            f"Anchor check ({self.estimation}, the anchors' responses only)",
+            f"  {self.anchors!r}",
+        ]
         if self.previous is not None:
-            for e in self.anchors.log[len(self.previous.anchors.log):]:
-                out.append(f"  changed: {e['action']} {e['anchor']}" + (f" at {e['cell']}" if e.get("cell") else ""))
+            for e in self.anchors.log[len(self.previous.anchors.log) :]:
+                out.append(
+                    f"  changed: {e['action']} {e['anchor']}"
+                    + (f" at {e['cell']}" if e.get("cell") else "")
+                )
         out += ["", "Overall agreement"]
         for alt, r in self.overall.iterrows():
-            out.append(f"  {alt:<14} {'Wald' if alt == 'global effect' else 'LR'} p {fmt_p(r['p'])}")
+            out.append(
+                f"  {alt:<14} {'Wald' if alt == 'global effect' else 'LR'} p {fmt_p(r['p'])}"
+            )
         out.append(f"  overall p {fmt_p(self.overall_p)} (Holm)")
         tol = f"delta {self._tol['delta']:g} {'widths' if st['delta_units'] == 'width' else 'logits'}"
-        wg = (f"; widths of the fit of all {self.model.facets_label} anchored on the anchors given: {self._unit:.3f} logits"
-              if st["delta_units"] == "width" and not self._widths_unusable else "")
-        out += ["", f"Global effect (each anchor minus the mean of the others, logits; close-fit at {tol}, {corr}{wg})"]
+        wg = (
+            f"; widths of the fit of all {self.model.facets_label} anchored on the anchors given: {self._unit:.3f} logits"
+            if st["delta_units"] == "width" and not self._widths_unusable
+            else ""
+        )
+        out += [
+            "",
+            f"Global effect (each anchor minus the mean of the others, logits; close-fit at {tol}, {corr}{wg})",
+        ]
         for a, r in self.global_effects.iterrows():
-            out.append(f"  {a:<12} shift {r['Shift']:+.3f} (SE {r['SE']:.3f})  p {fmt_p(r['p']):<8}"
-                       + ("  flagged" if r["Flagged"] else ""))
+            out.append(
+                f"  {a:<12} shift {r['Shift']:+.3f} (SE {r['SE']:.3f})  p {fmt_p(r['p']):<8}"
+                + ("  flagged" if r["Flagged"] else "")
+            )
         gc = self.global_core
         if gc["sets"]:
-            out.append("Largest set(s) agreeing in global effect" + (f", {len(gc['sets'])} tied:" if len(gc["sets"]) > 1
-                                                                     else ":"))
+            out.append(
+                "Largest set(s) agreeing in global effect"
+                + (f", {len(gc['sets'])} tied:" if len(gc["sets"]) > 1 else ":")
+            )
             for k, (S, z) in enumerate(zip(gc["sets"], gc["zero_shift"])):
                 out.append(f"  {k}: {{{', '.join(S)}}}  zero point shift {z:+.3f}")
         else:
             out.append("No set of the anchors agrees in global effect.")
         wcol = "RMS (widths)" in self.pattern
-        wtxt = (f"; widths of the fit anchored on the set: {self.pattern.attrs['width']:.3f} logits"
-                if wcol and "width" in self.pattern.attrs else "")
-        cuttxt = (f"; an anchor with cells cut: close-fit RMS test over its other cells, {corr}"
-                  if "p" in self.pattern else "")
-        out += ["", f"Pattern within set 0 (per_rater_model_selection's steps on the set's responses, the other "
-                    f"members on 'global', at {tol}{cuttxt}; size: information-weighted RMS departure over the cells "
-                    f"from the other members{wtxt})"]
+        wtxt = (
+            f"; widths of the fit anchored on the set: {self.pattern.attrs['width']:.3f} logits"
+            if wcol and "width" in self.pattern.attrs
+            else ""
+        )
+        cuttxt = (
+            f"; an anchor with cells cut: close-fit RMS test over its other cells, {corr}"
+            if "p" in self.pattern
+            else ""
+        )
+        out += [
+            "",
+            f"Pattern within set 0 (per_rater_model_selection's steps on the set's responses, the other "
+            f"members on 'global', at {tol}{cuttxt}; size: information-weighted RMS departure over the cells "
+            f"from the other members{wtxt})",
+        ]
         for a, r in self.pattern.iterrows():
-            out.append(f"  {a:<12} RMS {r['RMS (bias-corrected)']:.3f} logits"
-                       + (f" ({r['RMS (widths)']:.3f} widths)" if wcol else "")
-                       + f"  {r['Representation']:<18}"
-                       + (f"  p {fmt_p(r['p']):<8}" if "p" in self.pattern and pd.notna(r["p"]) else "")
-                       + ("  pattern free" if r["Pattern free"] else ""))
+            out.append(
+                f"  {a:<12} RMS {r['RMS (bias-corrected)']:.3f} logits"
+                + (f" ({r['RMS (widths)']:.3f} widths)" if wcol else "")
+                + f"  {r['Representation']:<18}"
+                + (
+                    f"  p {fmt_p(r['p']):<8}"
+                    if "p" in self.pattern and pd.notna(r["p"])
+                    else ""
+                )
+                + ("  pattern free" if r["Pattern free"] else "")
+            )
         out.append("")
         if len(self.suggestions):
             out.append("Suggested adjustments")

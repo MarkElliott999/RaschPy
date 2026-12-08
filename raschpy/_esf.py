@@ -509,7 +509,11 @@ def _fit_cml(
         off = np.concatenate([[0], np.cumsum(Ks)])
         return [b[off[i] : off[i + 1]] for i in range(len(Ks))]
 
-    Q = np.zeros((A.shape[1], A.shape[1])) if penalty is None else np.asarray(penalty, float)
+    Q = (
+        np.zeros((A.shape[1], A.shape[1]))
+        if penalty is None
+        else np.asarray(penalty, float)
+    )
 
     def pen(theta):
         return 0.5 * theta @ Q @ theta
@@ -523,16 +527,16 @@ def _fit_cml(
             iterations=it,
             converged=converged,
             solver=name,
-            max_gradient=float(np.max(np.abs(A.T @ g - Q @ theta))) if A.shape[1] else 0.0,
+            max_gradient=(
+                float(np.max(np.abs(A.T @ g - Q @ theta))) if A.shape[1] else 0.0
+            ),
             hessian=H,
             hessians=hessians,
         )
 
     c = np.zeros(A.shape[0]) if offset is None else np.asarray(offset, float)
     fin = np.isfinite(c)  # infinite offsets mark unused categories, fixed
-    theta = np.linalg.lstsq(
-        A[fin], np.asarray(b0, float)[fin] - c[fin], rcond=None
-    )[0]
+    theta = np.linalg.lstsq(A[fin], np.asarray(b0, float)[fin] - c[fin], rcond=None)[0]
     q = A.shape[1]
     prep = prepare(X, Ks)  # the data-only structure, once per fit
     hessians = 0
@@ -572,11 +576,13 @@ def _fit_cml(
                 if change < tol * 1e-2:
                     return result(theta, ll, g, it, True, "chord", None, hessians)
         solver = "fallback"  # chord did not converge (or the matrix was unusable)
+
     def newton(theta, hessians):
         """Newton-Raphson from theta: (theta, ll, g, H, iterations, converged, stalled, hessians); stalled when
         no step along the Newton direction increases the objective, which is then not taken. This happens when
         the likelihood is almost flat along some direction at the current values (e.g. starting thresholds so far
-        out that one score has probability near 1), so that the Newton step along it is enormous."""
+        out that one score has probability near 1), so that the Newton step along it is enormous.
+        """
         ll, g, H = cond_loglik(X, unstack(c + A @ theta), hessian=True, prepared=prep)
         hessians += 1
         converged, it, stalled = False, 0, False
@@ -634,7 +640,9 @@ def _fit_cml(
         # (and judges convergence as usual)
         theta, ll, g, H, it2, converged, stalled2, hessians = newton(res.x, hessians)
         if not stalled2:
-            return result(theta, ll, g, int(res.nit) + it2, converged, "lbfgs+newton", H, hessians)
+            return result(
+                theta, ll, g, int(res.nit) + it2, converged, "lbfgs+newton", H, hessians
+            )
     ll, g, _ = cond_loglik(X, unstack(c + A @ res.x), prepared=prep)
     return result(
         res.x, ll, g, int(res.nit), bool(res.success), "lbfgs", None, hessians
@@ -653,12 +661,16 @@ def null_steps_flat(X, b, Ks, J, origin, tol=1e-6):
     """
     off = np.concatenate([[0], np.cumsum(Ks)])
     b = np.asarray(b, float)
-    _, _, H = cond_loglik(X, [b[off[i] : off[i + 1]] for i in range(len(Ks))], hessian=True)
+    _, _, H = cond_loglik(
+        X, [b[off[i] : off[i + 1]] for i in range(len(Ks))], hessian=True
+    )
     info = -(J.T @ np.nan_to_num(H) @ J)
     origin = np.asarray(origin, float)
     if J.shape[1] < 2:
         return False
-    B = np.linalg.svd(np.eye(len(origin)) - np.outer(origin, origin) / (origin @ origin))[0][:, : len(origin) - 1]
+    B = np.linalg.svd(
+        np.eye(len(origin)) - np.outer(origin, origin) / (origin @ origin)
+    )[0][:, : len(origin) - 1]
     return bool(np.linalg.eigvalsh(B.T @ info @ B).min() < tol)
 
 
@@ -685,8 +697,18 @@ def person_scores(X, thresholds, prepared=None):
     return out
 
 
-def cml_sandwich(X, A, b, Ks, hessian=None, prepared=None, penalty=None, small_sample=False, kc_scores=None,
-                 bread_inv=None):
+def cml_sandwich(
+    X,
+    A,
+    b,
+    Ks,
+    hessian=None,
+    prepared=None,
+    penalty=None,
+    small_sample=False,
+    kc_scores=None,
+    bread_inv=None,
+):
     """
     Bread and meat of the sandwich covariance of CML estimates b = A @ theta, in theta's coordinates:
     (info, meat) with info = -A' H A (H the Hessian of cond_loglik at b, computed if not given) and meat =
@@ -713,7 +735,11 @@ def cml_sandwich(X, A, b, Ks, hessian=None, prepared=None, penalty=None, small_s
     if penalty is not None:
         info = info + penalty
     if small_sample:
-        U = kc_scores(U, cml_person_breads(rows, thr, A), np.linalg.inv(info) if bread_inv is None else bread_inv)
+        U = kc_scores(
+            U,
+            cml_person_breads(rows, thr, A),
+            np.linalg.inv(info) if bread_inv is None else bread_inv,
+        )
     return info, U.T @ (counts[:, None] * U)
 
 
@@ -740,15 +766,33 @@ def cml_person_breads(rows, thr, A):
     return lambda sl: np.stack([bread(g) for g in group[sl]])
 
 
-def cml_covariance(X, A, b, Ks, hessian=None, sandwich=False, penalty=None, small_sample=False, kc_scores=None):
+def cml_covariance(
+    X,
+    A,
+    b,
+    Ks,
+    hessian=None,
+    sandwich=False,
+    penalty=None,
+    small_sample=False,
+    kc_scores=None,
+):
     """Covariance of the CML thresholds b = A @ theta: A (-A' H A)^{-1} A', H the Hessian of cond_loglik at b
     (computed if not given); with sandwich=True, A B^{-1} M B^{-1} A' with (B, M) from cml_sandwich()
     (small_sample=True: with the Kauermann-Carroll correction). With penalty Q (the ridge of fit_cml),
     -A' H A + Q replaces -A' H A in both.
     """
     if sandwich:
-        info, meat = cml_sandwich(X, A, b, Ks, hessian=hessian, penalty=penalty, small_sample=small_sample,
-                                  kc_scores=kc_scores)
+        info, meat = cml_sandwich(
+            X,
+            A,
+            b,
+            Ks,
+            hessian=hessian,
+            penalty=penalty,
+            small_sample=small_sample,
+            kc_scores=kc_scores,
+        )
         Binv = np.linalg.inv(info)
         return A @ Binv @ meat @ Binv @ A.T
     if hessian is None:
@@ -823,7 +867,9 @@ def screen_items(X, Ks, per_item_categories=True, keep_unused=False):
             continue
         if keep_unused:
             lo = np.array([np.argmax(used[int(i)]) for i in idx])
-            hi = np.array([len(used[int(i)]) - 1 - np.argmax(used[int(i)][::-1]) for i in idx])
+            hi = np.array(
+                [len(used[int(i)]) - 1 - np.argmax(used[int(i)][::-1]) for i in idx]
+            )
             up = csr_matrix((obs & (Xi > lo[None, :])).astype(np.float64))
             down = csr_matrix((obs & (Xi < hi[None, :])).astype(np.float64))
         else:
@@ -845,7 +891,9 @@ def screen_items(X, Ks, per_item_categories=True, keep_unused=False):
         return keep, reasons
 
 
-_SAMPLER_CACHE_MAX = 1e7  # floats of suffix ESFs kept between sample_given_totals calls (~80 MB)
+_SAMPLER_CACHE_MAX = (
+    1e7  # floats of suffix ESFs kept between sample_given_totals calls (~80 MB)
+)
 _sampler_cache = {}
 
 
@@ -897,7 +945,9 @@ def sample_given_totals(X, thresholds, rng):
                     acc, nxt = suf[:, j], suf[:, j + 1]
                     for k in range(K1):
                         seg = acc[:, k:]
-                        np.logaddexp(seg, nxt[:, : T1 - k] + le[:, j, k : k + 1], out=seg)
+                        np.logaddexp(
+                            seg, nxt[:, : T1 - k] + le[:, j, k : k + 1], out=seg
+                        )
             tables.append((le, suf))
         rows = np.nonzero((inv >= lo) & (inv < lo + G))[0]
         g = inv[rows] - lo
@@ -905,7 +955,9 @@ def sample_given_totals(X, thresholds, rng):
         for j in range(I):
             idx = t[:, None] - kk[None, :]  # remaining total after x_j = k
             ok = idx >= 0
-            lp = np.where(ok, le[g, j] + suf[g[:, None], j + 1, np.clip(idx, 0, T1 - 1)], NEG)
+            lp = np.where(
+                ok, le[g, j] + suf[g[:, None], j + 1, np.clip(idx, 0, T1 - 1)], NEG
+            )
             lp = lp - _lse(lp, axis=1)[:, None]
             with np.errstate(invalid="ignore"):
                 p = np.nan_to_num(np.exp(lp))
@@ -1179,7 +1231,9 @@ def restscore_p(observed, sims, p_method="studentised"):
         p = np.where(np.isfinite(z), 2 * norm.sf(np.abs(z)), np.nan)
     else:
         n = np.isfinite(sims).sum(0)
-        exceed = (np.abs(sims - mu) >= np.abs(np.asarray(observed, float) - mu) - 1e-12).sum(0)
+        exceed = (
+            np.abs(sims - mu) >= np.abs(np.asarray(observed, float) - mu) - 1e-12
+        ).sum(0)
         p = np.where(np.isfinite(observed) & (n > 0), (1 + exceed) / (1 + n), np.nan)
     return mu, sd, z, p
 
@@ -1335,7 +1389,9 @@ def population_properties(lg, mu, sigma, estimates=None, grid=2000):
         options=dict(xatol=1e-10),
     ).x
     info_max = float(score_moments(lg, [tgt])[1][0])
-    half = (possible[0] + possible[-1]) / 2  # m / 2 unless the lowest or highest total cannot occur
+    half = (
+        possible[0] + possible[-1]
+    ) / 2  # m / 2 unless the lowest or highest total cannot occur
     diff = brentq(lambda t: score_moments(lg, [t])[0][0] - half, -30, 30, xtol=1e-12)
     mean_est = P @ est
     bias = mean_est - th
@@ -1350,7 +1406,9 @@ def population_properties(lg, mu, sigma, estimates=None, grid=2000):
     var_est = pr @ est**2 - (pr @ est) ** 2
     cov_est = est @ joint @ est - (pr @ est) ** 2
     cov_th_est = np.mean(th * mean_est) - np.mean(th) * np.mean(mean_est)
-    var_true_est = np.mean(mean_est**2) - np.mean(mean_est) ** 2  # V(E(theta-hat | theta))
+    var_true_est = (
+        np.mean(mean_est**2) - np.mean(mean_est) ** 2
+    )  # V(E(theta-hat | theta))
     F = np.cumsum(P, axis=1)  # P(R <= r | theta)
     below = np.hstack([np.zeros((grid, 1)), F[:, :-1]])  # P(R < r | theta)
     Q = below @ P.T  # Q[a, b] = P(R_a < R_b | theta_a, theta_b)
@@ -1416,7 +1474,9 @@ def person_pattern_pvalues(X, thresholds, samples=1000, rng=None, prepared=None)
         s_obs = np.take_along_axis(le[lp], x_obs[:, :, None], 2)[:, :, 0].sum(1)
         tot = x_obs.sum(1)
         count = np.zeros(len(persons))
-        for _ in _progress.track(range(samples), "Person-fit Monte Carlo p-values", unit="samples"):
+        for _ in _progress.track(
+            range(samples), "Person-fit Monte Carlo p-values", unit="samples"
+        ):
             t = tot.copy()
             s_sim = np.zeros(len(persons))
             for j in range(n):

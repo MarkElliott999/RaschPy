@@ -122,8 +122,12 @@ class RSM(Rasch):
         """
 
         self.model = "RSM"
-        self._init_kwargs = dict(extreme_persons=extreme_persons, no_of_classes=no_of_classes, validate=validate,
-                                 exogenous=exogenous)
+        self._init_kwargs = dict(
+            extreme_persons=extreme_persons,
+            no_of_classes=no_of_classes,
+            validate=validate,
+            exogenous=exogenous,
+        )
         self._store_original(responses, keep_original_data)
 
         # Sim-aware instantiation: store sim attributes in self.generating namespace
@@ -700,7 +704,9 @@ class RSM(Rasch):
                 lam = fallback
 
         distances, thin, no_information = [], [], []
-        used = []  # each distance's estimator and smoothing constant (None: no information)
+        used = (
+            []
+        )  # each distance's estimator and smoothing constant (None: no information)
         for k, link in enumerate(links, start=1):
             if link["affected"]:
                 c = lam * link["mean_pair_total"]
@@ -746,7 +752,9 @@ class RSM(Rasch):
                     else ""
                 ),
             )
-        unused = [j for j in range(K + 1) if counts[j] == 0]  # the middle ones (empty) and any at the bottom or top
+        unused = [
+            j for j in range(K + 1) if counts[j] == 0
+        ]  # the middle ones (empty) and any at the bottom or top
         if unused:
             self._warn_empty_categories(unused)
 
@@ -764,7 +772,9 @@ class RSM(Rasch):
 
         Returns the object edited (self, or the new object).
         """
-        if isinstance(mapping, dict) and any(isinstance(v, dict) for v in mapping.values()):
+        if isinstance(mapping, dict) and any(
+            isinstance(v, dict) for v in mapping.values()
+        ):
             raise ValueError(
                 "rescore(): RSM has one rating scale for all items, so give one mapping {old score: new score}, "
                 "applied to every item (use PCM for per-item mappings)."
@@ -779,7 +789,9 @@ class RSM(Rasch):
 
         Returns the object edited (self, or the new object).
         """
-        return Rasch.collapse_categories(self, categories=categories, new_object=new_object, name=name)
+        return Rasch.collapse_categories(
+            self, categories=categories, new_object=new_object, name=name
+        )
 
     def _no_data_parameters(self, no_info_kind):
         """{'widths': {k: kind}, 'thresholds': {k: kind}} for the thresholds and category widths (width k between
@@ -804,7 +816,10 @@ class RSM(Rasch):
                 widths[k] = no_info_kind
         if not widths and not thresholds:
             return {}
-        return dict(widths=dict(sorted(widths.items())), thresholds=dict(sorted(thresholds.items())))
+        return dict(
+            widths=dict(sorted(widths.items())),
+            thresholds=dict(sorted(thresholds.items())),
+        )
 
     def _apply_no_data_se(self, no_data_se, interval):
         """std_errors(no_data_se=): the SEs (and normal confidence bounds) of no_data_parameters: NaN for those set
@@ -813,10 +828,13 @@ class RSM(Rasch):
         nd = getattr(self, "no_data_parameters", None) or {}
         if not nd:
             return
-        K, I = self.max_score, self.no_of_items
+        K = self.max_score
         post = post_thr = None
         if no_data_se == "posterior" and "ridge" in nd["widths"].values():
-            if getattr(self, "estimation", None) == "cml" and getattr(self, "_cml_penalty", None) is not None:
+            if (
+                getattr(self, "estimation", None) == "cml"
+                and getattr(self, "_cml_penalty", None) is not None
+            ):
                 # the inverse penalised information (no meat: the data say nothing about these widths)
                 Vw = self._cml_covariance(sandwich=False)[1]
             elif getattr(self, "_rcl_fit", None):
@@ -838,14 +856,22 @@ class RSM(Rasch):
         ws = pd.Series(self.cat_width_se, dtype=float).copy()
         ts = np.array(self.threshold_se, dtype=float)
         for k, kind in nd["widths"].items():
-            ws.loc[k] = post[k - 1] if (kind == "ridge" and post is not None) else np.nan
+            ws.loc[k] = (
+                post[k - 1] if (kind == "ridge" and post is not None) else np.nan
+            )
             if z is not None and getattr(self, "cat_width_low", None) is not None:
                 self.cat_width_low[k] = widths[k - 1] - z * ws.loc[k]
                 self.cat_width_high[k] = widths[k - 1] + z * ws.loc[k]
         for k, kind in nd["thresholds"].items():
-            ts[k - 1] = post_thr[k - 1] if (kind == "ridge" and post_thr is not None) else np.nan
+            ts[k - 1] = (
+                post_thr[k - 1]
+                if (kind == "ridge" and post_thr is not None)
+                else np.nan
+            )
         if z is not None and getattr(self, "threshold_low", None) is not None:
-            self.threshold_low, self.threshold_high = np.array(self.threshold_low, float), np.array(self.threshold_high, float)
+            self.threshold_low, self.threshold_high = np.array(
+                self.threshold_low, float
+            ), np.array(self.threshold_high, float)
             for k in nd["thresholds"]:
                 self.threshold_low[k - 1] = thr[k - 1] - z * ts[k - 1]
                 self.threshold_high[k - 1] = thr[k - 1] + z * ts[k - 1]
@@ -879,7 +905,9 @@ class RSM(Rasch):
                     f"gives the spread the ridge allows"
                 )
         warnings.warn(
-            "The data do not inform some threshold parameters (see no_data_parameters): " + "; ".join(parts) + ".",
+            "The data do not inform some threshold parameters (see no_data_parameters): "
+            + "; ".join(parts)
+            + ".",
             UserWarning,
             stacklevel=3,
         )
@@ -927,18 +955,29 @@ class RSM(Rasch):
         """One UserWarning for score categories with no responses: for categories between used ones, which
         thresholds cannot be estimated separately, what sets them under the estimation in use
         (self._empty_warning_estimation, set by MFRM for its pooled fit, else self.estimation), and what to do; for
-        unused bottom or top categories, that the thresholds beyond the used range cannot be estimated at all."""
+        unused bottom or top categories, that the thresholds beyond the used range cannot be estimated at all.
+        """
         # categories named by this warning (fit_statistics(conditional=True) does not repeat them)
-        self._unused_warned = set(getattr(self, "_unused_warned", ())) | {int(j) for j in empty}
-        est = getattr(self, "_empty_warning_estimation", None) or getattr(self, "estimation", None)
+        self._unused_warned = set(getattr(self, "_unused_warned", ())) | {
+            int(j) for j in empty
+        }
+        est = getattr(self, "_empty_warning_estimation", None) or getattr(
+            self, "estimation", None
+        )
         K = int(self.max_score)
-        sub = str.maketrans("0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089")
+        sub = str.maketrans(
+            "0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089"
+        )
 
         def tau(k):
             return "\u03c4" + str(k).translate(sub)
 
         def listing(items):
-            return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+            return (
+                items[0]
+                if len(items) == 1
+                else ", ".join(items[:-1]) + " and " + items[-1]
+            )
 
         empty = sorted(int(j) for j in empty)
         seen = [c for c in range(K + 1) if c not in set(empty)]
@@ -950,7 +989,11 @@ class RSM(Rasch):
         outer = ""
         for cats, ths, side in (
             ([j for j in empty if j < lo], [tau(k) for k in range(1, lo + 1)], "low"),
-            ([j for j in empty if j > hi], [tau(k) for k in range(hi + 1, K + 1)], "high"),
+            (
+                [j for j in empty if j > hi],
+                [tau(k) for k in range(hi + 1, K + 1)],
+                "high",
+            ),
         ):
             if cats:
                 many = len(ths) > 1
@@ -965,12 +1008,21 @@ class RSM(Rasch):
                     f"reference point. "
                 )
         remedy = " ".join(
-            s for s in (
-                f"If scores below {lo} are not genuine response options, subtract {lo} from every response and "
-                f"lower max_score to match." if lo > 0 else "",
-                f"If scores above {hi} are not genuine response options, set max_score={hi - lo}."
-                if hi < K else "",
-            ) if s
+            s
+            for s in (
+                (
+                    f"If scores below {lo} are not genuine response options, subtract {lo} from every response and "
+                    f"lower max_score to match."
+                    if lo > 0
+                    else ""
+                ),
+                (
+                    f"If scores above {hi} are not genuine response options, set max_score={hi - lo}."
+                    if hi < K
+                    else ""
+                ),
+            )
+            if s
         )
         empty = [j for j in empty if lo < j < hi]
         if not empty:
@@ -991,7 +1043,10 @@ class RSM(Rasch):
         sums = [" + ".join(g) for g in groups]
         it, cat = ("them", "categories") if plural else ("it", "category")
         used = seen
-        ends_only = used == [lo, hi]  # every threshold in the used range lies between the two used categories
+        ends_only = used == [
+            lo,
+            hi,
+        ]  # every threshold in the used range lies between the two used categories
         no_pairs = not any(b - a == 1 for a, b in zip(used, used[1:]))
         if ends_only:
             text = (
@@ -999,7 +1054,11 @@ class RSM(Rasch):
                 f"{'have' if plural else 'has'} no responses, so only scores {lo} and {hi} are used, and none of the "
                 f"thresholds ({thresholds}) can be estimated from the data: only their sum {sums[0]} affects the "
                 f"responses"
-                + ("; this is fixed at 0 because the thresholds are centred. " if (lo, hi) == (0, K) else ". ")
+                + (
+                    "; this is fixed at 0 because the thresholds are centred. "
+                    if (lo, hi) == (0, K)
+                    else ". "
+                )
             )
         else:
             text = (
@@ -1020,7 +1079,11 @@ class RSM(Rasch):
                 f"not reliable. "
             )
         else:
-            name = est if est in ("cp-full-rcl", "cpat-rcl", "pair-cpat") else "cp-full-rcl"
+            name = (
+                est
+                if est in ("cp-full-rcl", "cpat-rcl", "pair-cpat")
+                else "cp-full-rcl"
+            )
             if name in ("cp-full-rcl", "cpat-rcl"):
                 text += (
                     f"With estimation={name!r}, the category widths next to an unused category are pulled towards the "
@@ -1056,7 +1119,11 @@ class RSM(Rasch):
                 f"recommended (in simulations, this recovered the item "
                 + ("locations" if ends_only else "and threshold locations")
                 + " with little bias"
-                + ("; it needs the unused bottom or top categories removed first)." if outer else ").")
+                + (
+                    "; it needs the unused bottom or top categories removed first)."
+                    if outer
+                    else ")."
+                )
             )
         if outer:
             text = outer + text + " " + remedy
@@ -1444,7 +1511,10 @@ class RSM(Rasch):
         self.items = self.priority_vector(mat, method=method, log_lik_tol=log_lik_tol)
         # the smoothed matrix, its power and the method behind the estimates, for their influence (_pair_influence)
         self._pair_state = dict(
-            M=matrix, P=mat, power=mat_pow if matrix_power else 0, method=method,
+            M=matrix,
+            P=mat,
+            power=mat_pow if matrix_power else 0,
+            method=method,
             theta=self.items.to_numpy(dtype=float),
         )
 
@@ -1547,14 +1617,19 @@ class RSM(Rasch):
                 stacklevel=3,
             )
 
-    CML_WIDTH_RIDGE = 1.0  # weight of the unused-category width ridge (simulation-chosen)
+    CML_WIDTH_RIDGE = (
+        1.0  # weight of the unused-category width ridge (simulation-chosen)
+    )
 
     @classmethod
     def _width_ridge(cls, I, K, unused):
         """unused_categories='ridge': penalty Q on (u, D) (item coordinates, category widths) with
         theta' Q theta / 2 = (CML_WIDTH_RIDGE / 2) x sum over the widths next to an unused category of (width
-        minus the mean of the other widths)^2; returns (Q, the 1-based widths it sets)."""
-        P, adj = _rcl.width_ridge_rows(K, unused, I - 1 + K - 1, slice(I - 1, I - 1 + K - 1))
+        minus the mean of the other widths)^2; returns (Q, the 1-based widths it sets).
+        """
+        P, adj = _rcl.width_ridge_rows(
+            K, unused, I - 1 + K - 1, slice(I - 1, I - 1 + K - 1)
+        )
         return cls.CML_WIDTH_RIDGE * P.T @ P, [m + 1 for m in adj]
 
     def _cml_no_data_parameters(self):
@@ -1569,7 +1644,10 @@ class RSM(Rasch):
             for k in (j, j + 1):
                 if 1 <= k <= K:
                     thresholds[k] = "ridge"
-        return dict(widths={k: "ridge" for k in widths}, thresholds=dict(sorted(thresholds.items())))
+        return dict(
+            widths={k: "ridge" for k in widths},
+            thresholds=dict(sorted(thresholds.items())),
+        )
 
     def _calibrate_cml_keep(self, X, names, K, unused, dropped):
         """
@@ -1616,7 +1694,9 @@ class RSM(Rasch):
         tau = np.where(free, 0.0, marks)
         tau[free] = _rcl.zero_sum_basis(int(free.sum())) @ theta[I - 1 :]
         self._cml_marked, self._cml_A, self._cml_tau_marked = fit["b"], A, tau
-        self._cml_used = {n: used for n in names}  # shared: the same categories for every item
+        self._cml_used = {
+            n: used for n in names
+        }  # shared: the same categories for every item
         self.items = pd.Series(delta - delta.mean(), index=names)
         # markers as _esf.log_category_weights reads them: an unused category's threshold inf and the
         # next finite one the sum of the thresholds either side of it; -inf (inf) beyond the lowest
@@ -1723,15 +1803,24 @@ class RSM(Rasch):
         else:
             A, M = self._cml_basis()
             b = (
-                self.items.reindex(names).values[:, None] + self.thresholds.values[None, :]
+                self.items.reindex(names).values[:, None]
+                + self.thresholds.values[None, :]
             ).ravel()
         H = getattr(self, "_cml_hessian", None)
         if H is None:
             H = _esf.cond_loglik(X, list(b.reshape(len(names), K)), hessian=True)[2]
         Q = getattr(self, "_cml_penalty", None)
         if sandwich:
-            info, meat = _esf.cml_sandwich(X, A, b, [K] * len(names), hessian=H, penalty=Q,
-                                           small_sample=small_sample, kc_scores=self._kc_scores)
+            info, meat = _esf.cml_sandwich(
+                X,
+                A,
+                b,
+                [K] * len(names),
+                hessian=H,
+                penalty=Q,
+                small_sample=small_sample,
+                kc_scores=self._kc_scores,
+            )
             Binv = np.linalg.inv(info)
             V = M @ Binv @ meat @ Binv @ M.T
         else:
@@ -1773,12 +1862,15 @@ class RSM(Rasch):
             k: float(sum(a.sum() for a in self._cpat_counts(k, x))) for k in range(1, K)
         }
         no_information = [
-            k for k in range(1, K) if observations[k] == 0 and not near_empty & {k - 1, k, k + 1}
+            k
+            for k in range(1, K)
+            if observations[k] == 0 and not near_empty & {k - 1, k, k + 1}
         ]
         thin = [
             k
             for k in range(1, K)
-            if 0 < observations[k] < self.CPAT_THIN_COUNT and not near_empty & {k - 1, k, k + 1}
+            if 0 < observations[k] < self.CPAT_THIN_COUNT
+            and not near_empty & {k - 1, k, k + 1}
         ]
         if no_information and no_info == "raise":
             raise ValueError(self._no_info_message(no_information[0]))
@@ -1843,18 +1935,23 @@ class RSM(Rasch):
 
     def _rcl_anchor_default(self):
         """fix_anchors=None: the composite fit with the anchors fixed where available, the translation when a score
-        category is unused (an explicit fix_anchors=True then raises; see _rcl_anchor_regularisation)."""
+        category is unused (an explicit fix_anchors=True then raises; see _rcl_anchor_regularisation).
+        """
         if not self._rcl_anchor_ok():
             return False
         X = np.array(self.responses, dtype=np.float64)[None]
         cat_counts = _rcl.category_counts(X, int(self.max_score))
-        return not (_rcl.empty_widths(cat_counts, int(self.max_score)) or _rcl.empty_categories(cat_counts))
+        return not (
+            _rcl.empty_widths(cat_counts, int(self.max_score))
+            or _rcl.empty_categories(cat_counts)
+        )
 
     def _rcl_anchor_regularisation(self, names, Ks, X):
         """The penalty matrix, smoothing constants and pattern set of the object's 'cp-full-rcl' / 'cpat-rcl' fit,
         in the stacked uncentred thresholds, for the fit with the anchors fixed: the smoothing constants
         (constant / K on the patterns comparing the same threshold number, threshold_constant on adjacent ones) and
-        the thin-width ridge. An unused category raises a ValueError (the fixed-anchor fit is not available then)."""
+        the thin-width ridge. An unused category raises a ValueError (the fixed-anchor fit is not available then).
+        """
         K, I = int(self.max_score), len(names)
         Xr = np.asarray(X, float)[None]
         cat_counts = _rcl.category_counts(Xr, K)
@@ -2269,8 +2366,16 @@ class RSM(Rasch):
                     anchor_thresholds, index=range(1, self.max_score + 1)
                 )
 
-            unused = [k for k, v in dict(warm_corr=warm_corr, tolerance=tolerance, max_iters=max_iters,
-                                         ext_score_adjustment=ext_score_adjustment).items() if v is not None]
+            unused = [
+                k
+                for k, v in dict(
+                    warm_corr=warm_corr,
+                    tolerance=tolerance,
+                    max_iters=max_iters,
+                    ext_score_adjustment=ext_score_adjustment,
+                ).items()
+                if v is not None
+            ]
             if unused:
                 warnings.warn(
                     f"calibrate_anchor({', '.join(unused)}=...) is deprecated and has no effect: these set the "
@@ -2311,8 +2416,16 @@ class RSM(Rasch):
                 V = cov["cat_widths"].to_numpy(float)
             else:
                 Vb = self._boot_cov(getattr(self, "cat_width_bootstrap", None))
-                V = (Vb.to_numpy(float) if Vb is not None
-                     else np.diag(self.cat_width_se.reindex(widths_estimated.index).to_numpy(float) ** 2))
+                V = (
+                    Vb.to_numpy(float)
+                    if Vb is not None
+                    else np.diag(
+                        self.cat_width_se.reindex(widths_estimated.index).to_numpy(
+                            float
+                        )
+                        ** 2
+                    )
+                )
             ev, Q = np.linalg.eigh((V + V.T) / 2)
             ok = ev > 1e-10 * max(ev.max(), 1e-300)
             q = int(ok.sum())
@@ -2324,7 +2437,11 @@ class RSM(Rasch):
                 {
                     "W": W,
                     "df": q,
-                    "F": W * (n_persons - q) / (q * (n_persons - 1)) if q and n_persons > q else np.nan,
+                    "F": (
+                        W * (n_persons - q) / (q * (n_persons - 1))
+                        if q and n_persons > q
+                        else np.nan
+                    ),
                     "denominator df": n_persons - q,
                     "p": p,
                     "Flagged": flagged,
@@ -2347,7 +2464,9 @@ class RSM(Rasch):
             # per category: the given widths are fixed, so t = difference / SE on persons - 1 df (the SEs are
             # estimated from this calibration's persons; the normal reference is its large-sample limit)
             width_diff = widths_estimated - widths_given
-            width_se = pd.Series(np.sqrt(np.clip(np.diag(V), 0, None)), index=widths_estimated.index)
+            width_se = pd.Series(
+                np.sqrt(np.clip(np.diag(V), 0, None)), index=widths_estimated.index
+            )
             t_width = width_diff / width_se
             df_width = max(n_persons - 1, 1)
             p_width = 2 * t_dist.sf(np.abs(t_width), df_width)
@@ -2469,7 +2588,10 @@ class RSM(Rasch):
                     "the smoothing rather than the data"
                 )
             return None
-        if getattr(self, "threshold_method", "cpat-cl") not in ("cpat-cl", "cpat-cml"):  # 'cpat-cml': saved before the rename
+        if getattr(self, "threshold_method", "cpat-cl") not in (
+            "cpat-cl",
+            "cpat-cml",
+        ):  # 'cpat-cml': saved before the rename
             return "threshold_method='cpat-info-weighted' was used"
         x = np.array(self.responses, dtype=np.float64)
         unused = [c for c in range(self.max_score + 1) if (x == c).sum() == 0]
@@ -2624,7 +2746,9 @@ class RSM(Rasch):
         """Set the std_errors() attributes from the analytic covariance (sandwich, with self.se_correction, or
         CML's)."""
         K = self.max_score
-        V_items, V_widths = self._sandwich_covariance(small_sample=getattr(self, "se_correction", None) is not None)
+        V_items, V_widths = self._sandwich_covariance(
+            small_sample=getattr(self, "se_correction", None) is not None
+        )
         cols = self.responses.columns
         M = np.vstack([np.zeros(K - 1), np.tril(np.ones((K - 1, K - 1)))])
         M = M - M.mean(axis=0)  # thresholds = centred cumulative widths
@@ -2841,7 +2965,9 @@ class RSM(Rasch):
         self.se_method = se_method
         self._set_se_correction(se_correction, se_method)
         if no_data_se not in ("posterior", "nan"):
-            raise ValueError(f"no_data_se must be 'posterior' or 'nan', got {no_data_se!r}.")
+            raise ValueError(
+                f"no_data_se must be 'posterior' or 'nan', got {no_data_se!r}."
+            )
         if se_method in ("sandwich", "hessian"):
             self._sandwich_std_errors(interval)
             self._apply_no_data_se(no_data_se, interval)
@@ -2855,8 +2981,12 @@ class RSM(Rasch):
         H_fix = (
             self._cml_observed_hessian() if cal_kw.get("estimation") == "cml" else None
         )
-        for _ in _progress.track(range(no_of_samples), "Bootstrap standard errors", unit="resamples",
-                                 alternative="se_method='sandwich' (where available) takes seconds; or use fewer no_of_samples."):
+        for _ in _progress.track(
+            range(no_of_samples),
+            "Bootstrap standard errors",
+            unit="resamples",
+            alternative="se_method='sandwich' (where available) takes seconds; or use fewer no_of_samples.",
+        ):
             with collector.resample():
                 sample = RSM(
                     self.responses.sample(frac=1, replace=True, random_state=rng),
@@ -3202,7 +3332,9 @@ class RSM(Rasch):
             used_score -= ext_score_adjustment
 
         estimate = (
-            log(used_score - low_score) - log(ext_score - used_score) + mean_item_location
+            log(used_score - low_score)
+            - log(ext_score - used_score)
+            + mean_item_location
         )
         change, iters = 1.0, 0
 
@@ -4322,7 +4454,8 @@ class RSM(Rasch):
         """Each person's part of the raw pairwise matrix (_build_pairwise_matrix) for responses X, as terms
         (U, V) whose rows' outer products u v' sum to it, and a mask (None: none)."""
         return [
-            ((X == c + 1).astype(float), (X == c).astype(float)) for c in range(self.max_score)
+            ((X == c + 1).astype(float), (X == c).astype(float))
+            for c in range(self.max_score)
         ], None
 
     def _estimator_influence(self, X):
@@ -4344,10 +4477,14 @@ class RSM(Rasch):
                 if st.get("full_empty") is None:
                     G = _rcl.person_grid_scores(b, X[None], K, st["drop_widths"])
                 else:
-                    G = _rcl.full_person_grid_scores(b, X[None], K, st["drop_widths"], st["full_empty"])
+                    G = _rcl.full_person_grid_scores(
+                        b, X[None], K, st["drop_widths"], st["full_empty"]
+                    )
                 Jf = J[:, free]
                 U = G.reshape(G.shape[0], -1) @ Jf
-                return U @ np.linalg.pinv(negH[np.ix_(free, free)], hermitian=True) @ Jf.T
+                return (
+                    U @ np.linalg.pinv(negH[np.ix_(free, free)], hermitian=True) @ Jf.T
+                )
             finally:
                 _rcl.release_state(info)
         Phi_d = self._pair_influence(X)
@@ -4367,7 +4504,10 @@ class RSM(Rasch):
             c = link["constant"]
             ek, em, ep = E[k], E[k - 1], E[k + 1]
             valid = (num + den) > 0
-            if link["kind"] in ("cl", "cml"):  # 'cml': saved before 'cpat-cml' was renamed 'cpat-cl'
+            if link["kind"] in (
+                "cl",
+                "cml",
+            ):  # 'cml': saved before 'cpat-cml' was renamed 'cpat-cl'
                 t = np.where(valid, num + den + 2 * c, 0.0)
                 with np.errstate(over="ignore"):
                     p = valid / (1.0 + np.exp(-(D[k - 1] - loc)))
@@ -4379,13 +4519,25 @@ class RSM(Rasch):
                 bb = np.where(valid, den + c, 0.0)
                 fin = valid & (a > 0) & (bb > 0)
                 with np.errstate(divide="ignore", invalid="ignore"):
-                    lr = np.where(fin, np.log(np.where(fin, a, 1.0)) - np.log(np.where(fin, bb, 1.0)), 0.0)
+                    lr = np.where(
+                        fin,
+                        np.log(np.where(fin, a, 1.0)) - np.log(np.where(fin, bb, 1.0)),
+                        0.0,
+                    )
                     w = np.where(fin, 2 * a * bb / (a + bb), 0.0)
                     W = w.sum()
                     Dk = (w * (lr + loc)).sum() / W
                     r = np.where(fin, lr + loc - Dk, 0.0)
-                    g_num = np.where(fin, w / np.where(fin, a, 1.0) + r * 2 * bb**2 / (a + bb) ** 2, 0.0)
-                    g_den = np.where(fin, -w / np.where(fin, bb, 1.0) + r * 2 * a**2 / (a + bb) ** 2, 0.0)
+                    g_num = np.where(
+                        fin,
+                        w / np.where(fin, a, 1.0) + r * 2 * bb**2 / (a + bb) ** 2,
+                        0.0,
+                    )
+                    g_den = np.where(
+                        fin,
+                        -w / np.where(fin, bb, 1.0) + r * 2 * a**2 / (a + bb) ** 2,
+                        0.0,
+                    )
                 g_loc, h = w, W
             dD[:, k - 1] = (
                 ((ek @ (g_num * offd)) * ek).sum(1)
@@ -4404,7 +4556,9 @@ class RSM(Rasch):
         """Fitted thresholds per item (item location + shared thresholds), as cond_loglik takes them (with
         the unused-category markers after unused_categories='null')."""
         if getattr(self, "_cml_marked", None) is not None:
-            rows = dict(zip(self.item_names, self._cml_marked.reshape(-1, self.max_score)))
+            rows = dict(
+                zip(self.item_names, self._cml_marked.reshape(-1, self.max_score))
+            )
             return [rows[n] for n in items]
         tau = self.thresholds.values.astype(float)
         return [self.items[n] + tau for n in items]
@@ -4607,7 +4761,9 @@ class RSM(Rasch):
 
         scores = self.responses.sum(axis=1)
         min_scores, max_scores = self._person_score_bounds(self.responses)
-        non_extreme = self.responses.index[(scores > min_scores) & (scores < max_scores)]
+        non_extreme = self.responses.index[
+            (scores > min_scores) & (scores < max_scores)
+        ]
 
         group_idx = self._resolve_andersen_groups(
             split_by, covariate, non_extreme, self.persons, scores
@@ -4624,7 +4780,10 @@ class RSM(Rasch):
             estimation=getattr(self, "estimation", None),
             constant=constant,
             threshold_constant=threshold_constant,
-            threshold_method={"cpat-cml": "cpat-cl"}.get(getattr(self, "threshold_method", "cpat-cl"), getattr(self, "threshold_method", "cpat-cl")),
+            threshold_method={"cpat-cml": "cpat-cl"}.get(
+                getattr(self, "threshold_method", "cpat-cl"),
+                getattr(self, "threshold_method", "cpat-cl"),
+            ),
             method=method,
             matrix_power=matrix_power,
             log_lik_tol=log_lik_tol,
@@ -4645,7 +4804,10 @@ class RSM(Rasch):
                 estimation=getattr(self, "estimation", None),
                 constant=constant,
                 threshold_constant=threshold_constant,
-                threshold_method={"cpat-cml": "cpat-cl"}.get(getattr(self, "threshold_method", "cpat-cl"), getattr(self, "threshold_method", "cpat-cl")),
+                threshold_method={"cpat-cml": "cpat-cl"}.get(
+                    getattr(self, "threshold_method", "cpat-cl"),
+                    getattr(self, "threshold_method", "cpat-cl"),
+                ),
                 method=method,
                 matrix_power=matrix_power,
                 log_lik_tol=log_lik_tol,
@@ -5090,7 +5252,9 @@ class RSM(Rasch):
                     args["reference"] = "low"
                 return type(self).dif_test(self, **args)
         if covariate is None:
-            raise ValueError("dif_test(): give covariate (a column of the exogenous data) or split='score'.")
+            raise ValueError(
+                "dif_test(): give covariate (a column of the exogenous data) or split='score'."
+            )
 
         from raschpy.rsm import RSM
 
@@ -5107,7 +5271,9 @@ class RSM(Rasch):
         # Non-extreme persons, matching andersen_lr_test's convention
         scores = self.responses.sum(axis=1)
         min_scores, max_scores = self._person_score_bounds(self.responses)
-        non_extreme = self.responses.index[(scores > min_scores) & (scores < max_scores)]
+        non_extreme = self.responses.index[
+            (scores > min_scores) & (scores < max_scores)
+        ]
 
         cov_values, reference, focal_levels, group_sizes, n_missing = (
             self._dif_group_setup(non_extreme, covariate, reference, missing=missing)
@@ -5230,7 +5396,15 @@ class RSM(Rasch):
             if omnibus and composite:
                 # 'cp-full-rcl'/'cpat-rcl': nested fits of the pairwise conditional (composite) likelihood
                 X_c, names_c, Ks_c, foc_c = self._composite_dif_data(ref_idx, focal_idx)
-                r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, list(common_items), scope="item", cpat=cpat)
+                r_c = self._composite_dif(
+                    X_c,
+                    names_c,
+                    Ks_c,
+                    foc_c,
+                    list(common_items),
+                    scope="item",
+                    cpat=cpat,
+                )
                 lr_omni, df_omni, p_comp = r_c["lr"], r_c["df"], r_c["p"]
                 if not r_c["converged"]:
                     warnings.warn(
@@ -5275,7 +5449,11 @@ class RSM(Rasch):
                     lr_omni = max(0.0, -2 * (ll_full - (ll_ref_omni + ll_focal_omni)))
                     df_omni = len(common_items) - 1
             if omnibus:
-                p_omni = float(chi2.sf(lr_omni, df_omni)) if p_comp is None else float(p_comp)
+                p_omni = (
+                    float(chi2.sf(lr_omni, df_omni))
+                    if p_comp is None
+                    else float(p_comp)
+                )
                 omnibus_rows[focal] = {
                     "LR": lr_omni,
                     "df": df_omni,
@@ -5285,15 +5463,22 @@ class RSM(Rasch):
 
             if test in ("lr", "both") and cml:
                 # per-item conditional likelihood ratio: nested CML fits, linked through the anchors
-                pooled_c = RSM(self._answered_items(self.responses.loc[ref_idx.append(focal_idx)]), max_score=self.max_score)
+                pooled_c = RSM(
+                    self._answered_items(self.responses.loc[ref_idx.append(focal_idx)]),
+                    max_score=self.max_score,
+                )
                 with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")  # the object's own fit has already reported on the data
+                    warnings.simplefilter(
+                        "ignore"
+                    )  # the object's own fit has already reported on the data
                     pooled_c.calibrate(**cal_kw)
                 anchors = set(selected)
                 lr_rows, not_converged = {}, []
                 for item in common_items:
                     free_c = [c for c in common_items if c != item and c not in anchors]
-                    lr_i, p_i, ok = self._conditional_dif_item(pooled_c, focal_idx, item, free_c)
+                    lr_i, p_i, ok = self._conditional_dif_item(
+                        pooled_c, focal_idx, item, free_c
+                    )
                     lr_rows[item] = {"LR": lr_i, "p_LR": p_i}
                     if not ok:
                         not_converged.append(item)
@@ -5315,8 +5500,17 @@ class RSM(Rasch):
                 lr_rows, h0_c = {}, None
                 for item in common_items:
                     free_c = [c for c in common_items if c != item and c not in anchors]
-                    r_c = self._composite_dif(X_c, names_c, Ks_c, foc_c, [item], scope="item", cpat=cpat,
-                                              h0=h0_c if item in anchors else None, free=free_c)
+                    r_c = self._composite_dif(
+                        X_c,
+                        names_c,
+                        Ks_c,
+                        foc_c,
+                        [item],
+                        scope="item",
+                        cpat=cpat,
+                        h0=h0_c if item in anchors else None,
+                        free=free_c,
+                    )
                     if item in anchors:
                         h0_c = r_c["h0"]  # the same H0 for every anchor item
                     lr_rows[item] = {"LR": r_c["lr"], "p_LR": float(r_c["p"])}
@@ -5675,13 +5869,23 @@ class RSM(Rasch):
         model_comparison_rsm_pcm_bic, _bic_preferred, _bic_summary : BIC results.
         model_comparison_rsm_pcm_test : the test used (test=None resolved).
         """
-        aic_relative_likelihood = self._resolve_aic_sig_test(aic_relative_likelihood, aic_sig_test)
+        aic_relative_likelihood = self._resolve_aic_sig_test(
+            aic_relative_likelihood, aic_sig_test
+        )
         if test not in (None, "LR", "AIC", "BIC"):
             raise ValueError("test must be None, 'LR', 'AIC', or 'BIC'")
         self._warn_selection_deprecated(
-            [n for n, v in (("likelihood", likelihood), ("warm_corr", warm_corr),
-                            ("tolerance", tolerance), ("max_iters", max_iters),
-                            ("ext_score_adjustment", ext_score_adjustment)) if v is not None]
+            [
+                n
+                for n, v in (
+                    ("likelihood", likelihood),
+                    ("warm_corr", warm_corr),
+                    ("tolerance", tolerance),
+                    ("max_iters", max_iters),
+                    ("ext_score_adjustment", ext_score_adjustment),
+                )
+                if v is not None
+            ]
         )
         if not hasattr(self, "thresholds"):
             self.calibrate(
@@ -5690,9 +5894,21 @@ class RSM(Rasch):
                 method=method,
                 log_lik_tol=log_lik_tol,
             )
-        self._rsm_pcm_model_selection(test, aic_relative_likelihood, alpha, min_effect, no_of_samples, seed, delta,
-                                      delta_units, sampling, power_threshold, n_subsamples, ridge=ridge,
-                                      delta_measure=delta_measure)
+        self._rsm_pcm_model_selection(
+            test,
+            aic_relative_likelihood,
+            alpha,
+            min_effect,
+            no_of_samples,
+            seed,
+            delta,
+            delta_units,
+            sampling,
+            power_threshold,
+            n_subsamples,
+            ridge=ridge,
+            delta_measure=delta_measure,
+        )
 
     def res_corr_analysis(
         self,
@@ -5918,10 +6134,7 @@ class RSM(Rasch):
         if not se:
             interval = None
 
-        if se and (
-            not hasattr(self, "threshold_se")
-            or self._interval_stale(interval)
-        ):
+        if se and (not hasattr(self, "threshold_se") or self._interval_stale(interval)):
             self.std_errors(
                 interval=interval,
                 no_of_samples=no_of_samples,
@@ -6098,7 +6311,9 @@ class RSM(Rasch):
             stats["Exp PM corr"] = self.threshold_exp_point_measure.values.round(dp)
         # increase in mean measure from category k-1 to k, pooled over items (observed, person-clustered SE,
         # expected, ratio)
-        inc = self._category_increases(*self._pool_parts(list(self._category_parts().values())), dp)
+        inc = self._category_increases(
+            *self._pool_parts(list(self._category_parts().values())), dp
+        )
         inc.index = [f"Threshold {k}" for k in inc.index]
         self.threshold_stats = stats.join(inc)
         _save_table(self.threshold_stats, filename, file_format)
@@ -6238,7 +6453,9 @@ class RSM(Rasch):
         else:
             # analytic SEs: P(width < 0) from a t on persons - 1 around the estimate
             se = np.asarray(self.cat_width_se, float)
-            prop = t_dist.cdf(-cat_widths.values / se, max(int(self.no_of_persons) - 1, 1))
+            prop = t_dist.cdf(
+                -cat_widths.values / se, max(int(self.no_of_persons) - 1, 1)
+            )
         stats["Prop disordered"] = prop.round(dp)
         self.category_stats = stats
         _save_table(self.category_stats, filename, file_format)
@@ -6598,7 +6815,9 @@ class RSM(Rasch):
                 self.item_stats.to_excel(writer, sheet_name="Item statistics")
                 self.threshold_stats.to_excel(writer, sheet_name="Threshold statistics")
                 self.category_stats.to_excel(writer, sheet_name="Category statistics")
-                self.category_measures.to_excel(writer, sheet_name="Category mean measures")
+                self.category_measures.to_excel(
+                    writer, sheet_name="Category mean measures"
+                )
                 self.person_stats.to_excel(writer, sheet_name="Person statistics")
                 self.test_stats.to_excel(writer, sheet_name="Test statistics")
         else:

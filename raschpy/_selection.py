@@ -47,8 +47,11 @@ def lstsq(A, B):
         return np.linalg.lstsq(A, B, rcond=None)[0]
     except np.linalg.LinAlgError:
         from scipy.linalg import lstsq as _sp_lstsq
+
         A = np.asarray(A, dtype=float)
-        return _sp_lstsq(A, B, cond=np.finfo(float).eps * max(A.shape), lapack_driver="gelsy")[0]
+        return _sp_lstsq(
+            A, B, cond=np.finfo(float).eps * max(A.shape), lapack_driver="gelsy"
+        )[0]
 
 
 def _pinv_sym(M, tol=1e-8):
@@ -86,13 +89,19 @@ def composite_lr(X, K, b_rsm, b_pcm, cpat=False, Ks=None, A0=None, E=None):
     H1, J1 = sens_var(b1, B)
     r = composite_lr_core(2.0 * (ll1 - ll0), H1, J1, q0)
     H0, J0 = sens_var(b0, A0)
-    r.update(cl_rsm=ll0, cl_pcm=ll1, penalty_rsm=penalty(H0, J0), penalty_pcm=penalty(H1, J1))
+    r.update(
+        cl_rsm=ll0, cl_pcm=ll1, penalty_rsm=penalty(H0, J0), penalty_pcm=penalty(H1, J1)
+    )
     r["parts"] = close_fit_parts(H1, J1, q0, np.linalg.lstsq(B, b1 - b0, rcond=None)[0])
     Hi = _pinv_sym(H1)
-    r["cov_pcm"] = B @ Hi @ J1 @ Hi @ B.T  # sandwich covariance of PCM's (centred) thresholds (per-item close fit)
+    r["cov_pcm"] = (
+        B @ Hi @ J1 @ Hi @ B.T
+    )  # sandwich covariance of PCM's (centred) thresholds (per-item close fit)
     # sampling variances of PCM's (centred) thresholds: the sandwich variances, at least the inverse-information
     # ones (a category very few persons use leaves the sandwich's person-score variability near zero)
-    r["var_pcm"] = np.maximum(np.einsum("ij,jk,ik->i", B, Hi @ J1 @ Hi, B), np.einsum("ij,jk,ik->i", B, Hi, B))
+    r["var_pcm"] = np.maximum(
+        np.einsum("ij,jk,ik->i", B, Hi @ J1 @ Hi, B), np.einsum("ij,jk,ik->i", B, Hi, B)
+    )
     return r
 
 
@@ -112,19 +121,30 @@ def _imhof_sf(x, w):
         return np.sin(th) / (u * np.exp(0.25 * np.log1p((w * u) ** 2).sum()))
 
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # quad's IntegrationWarning: its error estimate is returned instead
+        warnings.simplefilter(
+            "ignore"
+        )  # quad's IntegrationWarning: its error estimate is returned instead
         v, err = quad(f, 0, np.inf, epsabs=1e-13, limit=1000)
     return float(min(max(0.5 + v / np.pi, 0.0), 1.0)), float(err / np.pi)
 
 
 def _two_sf(x, a, b):
     """P(a U + b V > x), U, V chi-square(1), a >= b > 0: P(U > x/a) + int_0^(x/a) f_1(u) P(V > (x - a u)/b) du, the
-    chi-square(1) density's u^(-1/2) singularity integrated exactly (quad's algebraic weight)."""
+    chi-square(1) density's u^(-1/2) singularity integrated exactly (quad's algebraic weight).
+    """
     from scipy.integrate import quad
 
     c = 1.0 / np.sqrt(2 * np.pi)
-    v, _ = quad(lambda u: c * np.exp(-u / 2) * chi2.sf((x - a * u) / b, 1), 0, x / a, weight="alg",
-                wvar=(-0.5, 0.0), epsabs=0, epsrel=1e-11, limit=200)
+    v, _ = quad(
+        lambda u: c * np.exp(-u / 2) * chi2.sf((x - a * u) / b, 1),
+        0,
+        x / a,
+        weight="alg",
+        wvar=(-0.5, 0.0),
+        epsabs=0,
+        epsrel=1e-11,
+        limit=200,
+    )
     return float(min(chi2.sf(x / a, 1) + v, 1.0))
 
 
@@ -152,7 +172,11 @@ def _ruben_sf(x, w, tol=1e-12, max_terms=20_000):
     total, mass, prev = tk, 1.0, tk
     for k in range(1, max_terms):
         if k >= n:
-            g, b, n = np.concatenate([g, np.zeros(n)]), np.concatenate([b, np.zeros(n)]), 2 * n
+            g, b, n = (
+                np.concatenate([g, np.zeros(n)]),
+                np.concatenate([b, np.zeros(n)]),
+                2 * n,
+            )
         qm = qm * q
         g[k] = qm.sum()
         b[k] = float(np.dot(g[k:0:-1], b[:k])) / (2 * k)
@@ -163,12 +187,25 @@ def _ruben_sf(x, w, tol=1e-12, max_terms=20_000):
         mass += b[k]
         if mass > 1e200:
             b[: k + 1] *= 1e-200
-            total, mass, term, prev = total * 1e-200, mass * 1e-200, term * 1e-200, prev * 1e-200
+            total, mass, term, prev = (
+                total * 1e-200,
+                mass * 1e-200,
+                term * 1e-200,
+                prev * 1e-200,
+            )
             log_s += 200 * np.log(10)
         ratio = term / prev if prev > 0 else 1.0
         prev = term
-        if 1.0 - np.exp(log_a0 + log_s + np.log(mass)) < 1e-10 and ratio < 1 and term * ratio / (1 - ratio) < tol * total:
-            return float(min(np.exp(log_a0 + log_s + np.log(total)), 1.0)) if total > 0 else 0.0
+        if (
+            1.0 - np.exp(log_a0 + log_s + np.log(mass)) < 1e-10
+            and ratio < 1
+            and term * ratio / (1 - ratio) < tol * total
+        ):
+            return (
+                float(min(np.exp(log_a0 + log_s + np.log(total)), 1.0))
+                if total > 0
+                else 0.0
+            )
     return None
 
 
@@ -244,7 +281,9 @@ def composite_lr_core(diff, H, J, q0):
     ps = slice(q0, H.shape[0])
     wp, Qp = np.linalg.eigh(Hinv[ps, ps])
     kp = wp > 1e-8 * max(wp.max(), 1e-300)
-    lam = np.linalg.eigvals(np.diag(1.0 / wp[kp]) @ (Qp[:, kp].T @ G[ps, ps] @ Qp[:, kp])).real
+    lam = np.linalg.eigvals(
+        np.diag(1.0 / wp[kp]) @ (Qp[:, kp].T @ G[ps, ps] @ Qp[:, kp])
+    ).real
     stat = max(float(diff), 0.0)
     scale = float((lam**2).sum() / lam.sum())
     nu = float(lam.sum() ** 2 / (lam**2).sum())
@@ -292,8 +331,18 @@ def weighted_chi2_isf(alpha, weights):
     w = np.asarray(weights, float)
     if len(w) == 1 or w.max() <= w.min() * (1 + 1e-12):
         return float(w[0] * chi2.isf(alpha, len(w)))
-    hi = float(w.max() * chi2.isf(alpha, len(w)))  # the sum is at most max(w) chi-square(d)
-    return float(brentq(lambda x: weighted_chi2_sf(x, w) - alpha, 0.0, hi, xtol=1e-10 * hi, rtol=1e-12))
+    hi = float(
+        w.max() * chi2.isf(alpha, len(w))
+    )  # the sum is at most max(w) chi-square(d)
+    return float(
+        brentq(
+            lambda x: weighted_chi2_sf(x, w) - alpha,
+            0.0,
+            hi,
+            xtol=1e-10 * hi,
+            rtol=1e-12,
+        )
+    )
 
 
 def close_fit_power(lam, b, scale, alpha, ratio=1.0):
@@ -316,7 +365,10 @@ def power_sample_size(lam, b, scale, alpha, power, n_obs):
     b = np.asarray(b, float)
     if not (scale > 0 and (b**2).sum() > 0):
         return np.inf
-    f = lambda n: close_fit_power(lam, b, scale, alpha, n / n_obs) - power
+
+    def f(n):
+        return close_fit_power(lam, b, scale, alpha, n / n_obs) - power
+
     hi = float(n_obs)
     while f(hi) < 0:
         hi *= 2
@@ -387,15 +439,19 @@ def bootstrap_p(X, K, b_rsm_null, statistic, samples, rng, track=None, observed=
 
     names = list(X.columns)
     I = len(names)
-    thr = [np.asarray(b_rsm_null, float)[i * K:(i + 1) * K] for i in range(I)]
+    thr = [np.asarray(b_rsm_null, float)[i * K : (i + 1) * K] for i in range(I)]
     Xn = np.array(X, float)
     T = statistic(X) if observed is None else observed
     sims = []
     it = range(samples) if track is None else track(range(samples))
     for _ in it:
-        Xs = pd.DataFrame(_esf.sample_given_totals(Xn, thr, rng), columns=names, index=X.index)
+        Xs = pd.DataFrame(
+            _esf.sample_given_totals(Xn, thr, rng), columns=names, index=X.index
+        )
         try:
-            with warnings.catch_warnings():  # the simulated fits' warnings repeat the observed data's
+            with (
+                warnings.catch_warnings()
+            ):  # the simulated fits' warnings repeat the observed data's
                 warnings.simplefilter("ignore")
                 sims.append(statistic(Xs))
         except Exception:
@@ -454,9 +510,9 @@ def composite_andersen_core(lr, Hs, Js, phis):
     # adjusted LR in the coordinates (phi_1, psi): C maps them to the stacked group coordinates
     C = np.zeros((G * q, G * q))
     for g in range(G):
-        C[g * q:(g + 1) * q, :q] = np.eye(q)
+        C[g * q : (g + 1) * q, :q] = np.eye(q)
         if g:
-            C[g * q:(g + 1) * q, g * q:(g + 1) * q] = np.eye(q)
+            C[g * q : (g + 1) * q, g * q : (g + 1) * q] = np.eye(q)
     Hc_inv = _pinv_sym(C.T @ H @ C)
     S = Hc_inv @ (C.T @ J @ C) @ Hc_inv
     ps = slice(q, G * q)
@@ -489,7 +545,9 @@ def thin_categories(X, K):
     counts = _rcl.pattern_counts(Xr, K)
     cat = _rcl.category_counts(Xr, K)
     unused = [j for j in range(1, K) if cat[j] == 0]
-    rho = _rcl.width_ridges(counts[1], counts[2], K) if K - 1 >= 2 else np.zeros(K - 1)  # (W, Nn, Dd, V)
+    rho = (
+        _rcl.width_ridges(counts[1], counts[2], K) if K - 1 >= 2 else np.zeros(K - 1)
+    )  # (W, Nn, Dd, V)
     thin = [k + 1 for k in np.nonzero(rho)[0]]
     return thin, unused
 
@@ -537,15 +595,19 @@ class _ExactCloseFitNull:
         list of per-item arrays."""
         if self.uniform:
             return b.reshape(self.I, self.K)
-        return [b[self.off[i]:self.off[i + 1]] for i in range(self.I)]
+        return [b[self.off[i] : self.off[i + 1]] for i in range(self.I)]
 
     def _init_null(self, lam, shape):
         self.lam = np.asarray(lam, float)
         shape = np.asarray(shape, float)
         tot = float((self.lam * shape).sum())
-        self.shape = shape / tot if tot > 0 else np.full(len(self.lam), 1.0 / self.lam.sum())
+        self.shape = (
+            shape / tot if tot > 0 else np.full(len(self.lam), 1.0 / self.lam.sum())
+        )
         self._nc, self._scale = {}, {}
-        self._ratio = 1.0  # size of T's departure from its RSM fit / s, carried between calls
+        self._ratio = (
+            1.0  # size of T's departure from its RSM fit / s, carried between calls
+        )
 
     def _at_scale(self, s):
         """(size of the departure from RSM, shift) for the truth T = b_rsm + s u (cached)."""
@@ -560,7 +622,9 @@ class _ExactCloseFitNull:
         bracketing fallback."""
         from scipy.optimize import brentq
 
-        g = lambda s: f(*self._at_scale(s))
+        def g(s):
+            return f(*self._at_scale(s))
+
         s1, g1 = s0, g(s0)
         if abs(g1) < tol:
             return s1
@@ -581,13 +645,17 @@ class _ExactCloseFitNull:
                 break
             lo /= 2
         else:
-            raise ValueError("close-fit null: no scale gives a departure this small along the observed direction")
+            raise ValueError(
+                "close-fit null: no scale gives a departure this small along the observed direction"
+            )
         for _ in range(30):
             if g(hi) >= 0:
                 break
             hi *= 2
         else:
-            raise ValueError("close-fit null: no scale gives a departure this large along the observed direction")
+            raise ValueError(
+                "close-fit null: no scale gives a departure this large along the observed direction"
+            )
         return brentq(g, lo, hi, xtol=tol * hi, maxiter=60)
 
     def nc(self, delta):
@@ -598,7 +666,9 @@ class _ExactCloseFitNull:
         key = round(float(delta), 12)
         if key not in self._nc:
             # the departure's size is close to proportional to s: relative error in it, solved by secant steps
-            s = self._solve_scale(lambda size, nc: size / delta - 1, delta / self._ratio, 1e-3)
+            s = self._solve_scale(
+                lambda size, nc: size / delta - 1, delta / self._ratio, 1e-3
+            )
             size, nc = self._at_scale(s)
             self._ratio = size / s
             self._nc[key] = nc
@@ -615,7 +685,11 @@ class _ExactCloseFitNull:
             return 0.0
         # sqrt(shift) is close to linear in s; first guess from one evaluation at the observed size
         size1, nc1 = self._at_scale(self._observed_size)
-        s0 = self._observed_size * np.sqrt(target / nc1) if nc1 > 0 else self._observed_size
+        s0 = (
+            self._observed_size * np.sqrt(target / nc1)
+            if nc1 > 0
+            else self._observed_size
+        )
         s = self._solve_scale(lambda size, nc: np.sqrt(nc / target) - 1, s0, 1e-4)
         size, _ = self._at_scale(s)
         self._ratio = size / s
@@ -632,7 +706,10 @@ class _ExactCloseFitNull:
 
         if self.nc(delta) <= 0:
             return np.inf
-        f = lambda r: self.power(delta, alpha, r) - power
+
+        def f(r):
+            return self.power(delta, alpha, r) - power
+
         if f(0.0) >= 0:
             return 0.0
         hi = 1.0
@@ -653,7 +730,9 @@ class CmlCloseFitNull(_ExactCloseFitNull):
     RSM fits to the expected responses (computed once at b_rsm when None).
     """
 
-    def __init__(self, X, K, b_rsm, b_pcm, size_fn, rsm_info=None, Ks=None, A0=None, df=None):
+    def __init__(
+        self, X, K, b_rsm, b_pcm, size_fn, rsm_info=None, Ks=None, A0=None, df=None
+    ):
         """Ks, A0, df: each item's maximum score, the smaller model's free directions and the test's df, for a
         smaller model other than RSM (defaults: RSM within PCM, df (I - 1)(K - 1))."""
         self.X = np.asarray(X, float)
@@ -668,20 +747,28 @@ class CmlCloseFitNull(_ExactCloseFitNull):
         for k in range(self.K + 1):
             self.obs_counts[:, k] = (Xc == k).sum(0)
         if rsm_info is None:
-            Hs = _esf.cond_loglik(self.X, self._split(self.a), hessian=True, prepared=self.prep)[2]
+            Hs = _esf.cond_loglik(
+                self.X, self._split(self.a), hessian=True, prepared=self.prep
+            )[2]
             rsm_info = -(self.A0.T @ Hs @ self.A0)
         self.rsm_info = rsm_info
 
     def _expected_fit(self, T):
         """(shift, T's departure from its RSM fit) for the truth T (stacked)."""
-        I, K = self.I, self.K
-        P = _esf.conditional_moments(self.X, self._split(T), prepared=self.prep, probs=True)["P"]
+        P = _esf.conditional_moments(
+            self.X, self._split(T), prepared=self.prep, probs=True
+        )["P"]
         exp_counts = np.nansum(P[self.prep.keep], axis=0)
         C = exp_counts - self.obs_counts
         if self.uniform:
             D = np.cumsum(C[:, ::-1], axis=1)[:, ::-1][:, 1:].reshape(-1)
         else:
-            D = np.concatenate([np.cumsum(C[i, :k + 1][::-1])[::-1][1:] for i, k in enumerate(self.Klist)])
+            D = np.concatenate(
+                [
+                    np.cumsum(C[i, : k + 1][::-1])[::-1][1:]
+                    for i, k in enumerate(self.Klist)
+                ]
+            )
 
         def E(b):
             ll, g, _ = _esf.cond_loglik(self.X, self._split(b), prepared=self.prep)
@@ -707,7 +794,9 @@ class CmlCloseFitNull(_ExactCloseFitNull):
             if np.max(np.abs(t * step)) < 1e-7:
                 break
             if it == 30 and not hessian_used:
-                Hs = _esf.cond_loglik(self.X, self._split(A0 @ th), hessian=True, prepared=self.prep)[2]
+                Hs = _esf.cond_loglik(
+                    self.X, self._split(A0 @ th), hessian=True, prepared=self.prep
+                )[2]
                 M, hessian_used = -(A0.T @ Hs @ A0), True
         self._last_theta = th
         return max(2.0 * (e_T - e), 0.0), T - A0 @ th
@@ -723,17 +812,23 @@ class CompositeCloseFitNull(_ExactCloseFitNull):
     spread over the components in proportion to b_obs^2.
     """
 
-    def __init__(self, X, K, b_rsm, b_pcm, size_fn, lam, b_obs, cpat=False, Ks=None, A0=None):
+    def __init__(
+        self, X, K, b_rsm, b_pcm, size_fn, lam, b_obs, cpat=False, Ks=None, A0=None
+    ):
         """Ks, A0: each item's maximum score and the smaller model's free directions, for a smaller model other than
-        RSM (mixed maximum scores are padded to the largest, the categories an item does not have impossible)."""
-        self._setup(K, b_rsm, b_pcm, size_fn, lam, np.asarray(b_obs, float) ** 2, Ks=Ks, A0=A0)
+        RSM (mixed maximum scores are padded to the largest, the categories an item does not have impossible).
+        """
+        self._setup(
+            K, b_rsm, b_pcm, size_fn, lam, np.asarray(b_obs, float) ** 2, Ks=Ks, A0=A0
+        )
         self.cpat = cpat
         self.Ks = list(self.Klist)
         C = _rcl.pair_counts(X, self.Ks)
         K1 = self.K + 1
         # padded (item, category) positions of the stacked categories, and their inverse
-        coff = np.concatenate([[0], np.cumsum([k + 1 for k in self.Ks])]).astype(int)
-        self._pad = np.concatenate([i * K1 + np.arange(k + 1) for i, k in enumerate(self.Ks)])
+        self._pad = np.concatenate(
+            [i * K1 + np.arange(k + 1) for i, k in enumerate(self.Ks)]
+        )
         if self.uniform:
             C4 = C.reshape(self.I, K1, self.I, K1)
         else:
@@ -754,7 +849,9 @@ class CompositeCloseFitNull(_ExactCloseFitNull):
         else:  # categories beyond an item's maximum score: weight 0
             LE = np.full((I, K1), -np.inf)
             for i, k in enumerate(self.Ks):
-                LE[i, : k + 1] = np.concatenate([[0.0], -np.cumsum(T[self.off[i]:self.off[i + 1]])])
+                LE[i, : k + 1] = np.concatenate(
+                    [[0.0], -np.cumsum(T[self.off[i] : self.off[i + 1]])]
+                )
         W = LE[:, None, :, None] + LE[None, :, None, :]  # (i, j, a, b) log weights
         aa, bb = np.meshgrid(np.arange(K1), np.arange(K1), indexing="ij")
         tot = aa + bb

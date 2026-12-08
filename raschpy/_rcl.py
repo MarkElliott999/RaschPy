@@ -418,7 +418,8 @@ class CellModel:
 
     def _level_terms(self, grids):
         """Penalty-level projections of the facet element block grids (each (R, I, K, B)): global effect (R, B) and the
-        item, threshold and interaction grids, each minus its facet element mean where that applies."""
+        item, threshold and interaction grids, each minus its facet element mean where that applies.
+        """
         R = self.R
         S = sum(grids.values())
         sev = S.reshape(R, -1, S.shape[-1]).mean(axis=1)
@@ -480,7 +481,9 @@ class CellModel:
         if not self.levels or not names:
             return Q
         grids = {
-            name: self._block_fwd(name, np.eye(self.slices[name].stop - self.slices[name].start))
+            name: self._block_fwd(
+                name, np.eye(self.slices[name].stop - self.slices[name].start)
+            )
             for name in names
         }
         lv = self.levels
@@ -647,9 +650,13 @@ def fit_cell(
         else np.zeros((st.stop - st.start,) * 2)
     )
     if item_ridge:
-        Lam[cm.slices["delta"]] += 0.5 * float(item_ridge)  # delta = N_I coords, orthonormal
+        Lam[cm.slices["delta"]] += 0.5 * float(
+            item_ridge
+        )  # delta = N_I coords, orthonormal
     if width_ridge:
-        Qw = Qw + 0.5 * float(width_ridge) * _width_centring(st.stop - st.start, fixed_widths)
+        Qw = Qw + 0.5 * float(width_ridge) * _width_centring(
+            st.stop - st.start, fixed_widths
+        )
     theta = cm.start(delta0, tau0)
     free = np.ones(p, bool)
     for k, v in fixed_widths.items():
@@ -879,7 +886,11 @@ class StretchModel:
             self.Q[: I - 1, : I - 1] += 0.5 * float(item_ridge) * np.eye(I - 1)
         if width_ridge:
             tc = self.tau_cols
-            self.Q[tc, tc] += 0.5 * float(width_ridge) * _width_centring(tc.stop - tc.start, drop_widths)
+            self.Q[tc, tc] += (
+                0.5
+                * float(width_ridge)
+                * _width_centring(tc.stop - tc.start, drop_widths)
+            )
 
     def theta_from(self, delta, tau, lam, omegaI, omegaT):
         R = self.R
@@ -1278,8 +1289,18 @@ def person_comparison_terms(R, I, K, drop_widths=(), empty=None):
     the items of one facet element, and the facet elements of one item.
     """
     drop_widths = set(drop_widths)
-    within = [(r * I + i, r * I + j) for r in range(R) for i in range(I) for j in range(i + 1, I)]
-    between = [(r * I + i, q * I + i) for i in range(I) for r in range(R) for q in range(r + 1, R)]
+    within = [
+        (r * I + i, r * I + j)
+        for r in range(R)
+        for i in range(I)
+        for j in range(i + 1, I)
+    ]
+    between = [
+        (r * I + i, q * I + i)
+        for i in range(I)
+        for r in range(R)
+        for q in range(r + 1, R)
+    ]
     rows = []  # (first, second, a1, b1, a2, b2, thr of second, thr of first)
     if empty is None:
         for f, sc in within + between:
@@ -1300,8 +1321,16 @@ def person_comparison_terms(R, I, K, drop_widths=(), empty=None):
         z = np.zeros(0, int)
         return dict(first=z, second=z, a1=z, b1=z, a2=z, b2=z, gx=z, gy=z)
     t = np.asarray(rows, dtype=int)
-    return dict(first=t[:, 0], second=t[:, 1], a1=t[:, 2], b1=t[:, 3], a2=t[:, 4], b2=t[:, 5],
-                gx=t[:, 1] * K + t[:, 6], gy=t[:, 0] * K + t[:, 7])
+    return dict(
+        first=t[:, 0],
+        second=t[:, 1],
+        a1=t[:, 2],
+        b1=t[:, 3],
+        a2=t[:, 4],
+        b2=t[:, 5],
+        gx=t[:, 1] * K + t[:, 6],
+        gy=t[:, 0] * K + t[:, 7],
+    )
 
 
 def kc_grid_scores(U, b, X, K, J, bread_inv, drop_widths=(), empty=None, chunk=2000):
@@ -1336,16 +1365,23 @@ def kc_grid_scores(U, b, X, K, J, bread_inv, drop_widths=(), empty=None, chunk=2
     Xp = np.transpose(X, (1, 0, 2)).reshape(P, R * I)
     rows, inv = np.unique(np.where(np.isnan(Xp), -1.0, Xp), axis=0, return_inverse=True)
     inv = np.asarray(inv).ravel()
-    groups = np.split(np.argsort(inv, kind="stable"), np.cumsum(np.bincount(inv, minlength=len(rows)))[:-1])
+    groups = np.split(
+        np.argsort(inv, kind="stable"),
+        np.cumsum(np.bincount(inv, minlength=len(rows)))[:-1],
+    )
     out = U.copy()
     f, sc = terms["first"], terms["second"]
     pe = SdJ.shape[1]
     D2 = None
-    if pe * pe * len(w) <= 2e7:  # every term's outer product, so each person's S' B_n S is one matrix product
+    if (
+        pe * pe * len(w) <= 2e7
+    ):  # every term's outer product, so each person's S' B_n S is one matrix product
         D2 = (SdJ[:, :, None] * SdJ[:, None, :]).reshape(len(w), pe * pe)
-    chunk = max(1, min(chunk, int(5e6 // (pe * pe))))  # bounds the stack of S' B_n S matrices
+    chunk = max(
+        1, min(chunk, int(5e6 // (pe * pe)))
+    )  # bounds the stack of S' B_n S matrices
     for start in range(0, len(rows), chunk):
-        Xr = rows[start: start + chunk]
+        Xr = rows[start : start + chunk]
         E = ((Xr[:, f] == terms["a1"]) & (Xr[:, sc] == terms["b1"])).astype(float) + (
             (Xr[:, f] == terms["a2"]) & (Xr[:, sc] == terms["b2"])
         )
@@ -1356,8 +1392,12 @@ def kc_grid_scores(U, b, X, K, J, bread_inv, drop_widths=(), empty=None, chunk=2
             M = np.empty((Xr.shape[0], pe, pe))
             for g in range(Xr.shape[0]):
                 nz = np.nonzero(Ew[g])[0]
-                cells, loc = np.unique(np.concatenate([gx[nz], gy[nz]]), return_inverse=True)
-                if len(nz) <= len(cells):  # few comparisons: sum their outer products directly
+                cells, loc = np.unique(
+                    np.concatenate([gx[nz], gy[nz]]), return_inverse=True
+                )
+                if len(nz) <= len(
+                    cells
+                ):  # few comparisons: sum their outer products directly
                     C = SdJ[nz] * np.sqrt(Ew[g, nz])[:, None]
                     M[g] = C.T @ C
                 else:
@@ -1366,14 +1406,23 @@ def kc_grid_scores(U, b, X, K, J, bread_inv, drop_widths=(), empty=None, chunk=2
                     # for the comparisons' incidence matrix D (+1 at x, -1 at y)
                     m = len(nz)
                     D = sparse.csr_matrix(
-                        (np.r_[np.ones(m), -np.ones(m)], (np.r_[np.arange(m), np.arange(m)], loc)),
+                        (
+                            np.r_[np.ones(m), -np.ones(m)],
+                            (np.r_[np.arange(m), np.arange(m)], loc),
+                        ),
                         shape=(m, len(cells)),
                     )
                     M[g] = JS[cells].T @ (D.T @ (SdJ[nz] * Ew[g, nz][:, None]))
         M = (M + np.transpose(M, (0, 2, 1))) / 2
-        lam_all, V_all = np.linalg.eigh(M)  # S' B_n S = V diag(lam) V'; lam are the eigenvalues of H_n
+        lam_all, V_all = np.linalg.eigh(
+            M
+        )  # S' B_n S = V diag(lam) V'; lam are the eigenvalues of H_n
         lam_all = np.clip(lam_all, 0.0, None)
-        ok = np.isfinite(lam_all).all(1) & (lam_all.max(1) < 1 - 1e-8) & (lam_all.max(1) > 0)
+        ok = (
+            np.isfinite(lam_all).all(1)
+            & (lam_all.max(1) < 1 - 1e-8)
+            & (lam_all.max(1) > 0)
+        )
         gs = np.nonzero(ok)[0]
         if not len(gs):
             continue
@@ -1383,11 +1432,13 @@ def kc_grid_scores(U, b, X, K, J, bread_inv, drop_widths=(), empty=None, chunk=2
         V = V_all[gs]
         blk = max(1, int(5e6 // (pe * pe)))
         for i0 in range(0, len(members), blk):
-            mb, gb = members[i0: i0 + blk], gi[i0: i0 + blk]
+            mb, gb = members[i0 : i0 + blk], gi[i0 : i0 + blk]
             u = U[mb]
             y = u @ S
             Vb = V[gb]
-            z = y + np.einsum("nij,nj->ni", Vb, np.einsum("nji,nj->ni", Vb, y) * fac[gb])
+            z = y + np.einsum(
+                "nij,nj->ni", Vb, np.einsum("nji,nj->ni", Vb, y) * fac[gb]
+            )
             adj = z @ T.T + (u - (u @ Qk) @ Qk.T)
             out[mb] = np.where(np.isfinite(adj), adj, u)
     return out
@@ -1542,7 +1593,8 @@ def null_structure(K, used):
     two True) occur (Wilson and Masters, 1993): marks (K,) -- -inf below the lowest used category, +inf at an
     unused category's threshold, 0 at the free ones (as _esf.unused_category_offset); mult (K,) -- how many
     thresholds each free threshold holds (1 + the run of unused categories just below it; 0 at the markers);
-    G (K, K) with the free threshold h holding the sum of thresholds G[h] @ b (rows of the markers zero)."""
+    G (K, K) with the free threshold h holding the sum of thresholds G[h] @ b (rows of the markers zero).
+    """
     from raschpy import _esf
 
     marks = _esf.unused_category_offset(K, used)
@@ -1578,7 +1630,9 @@ class MarkedDesign:
         return self.V @ phi
 
     def grid(self, phi):
-        return (self.Gc @ self.base.grid(self.V @ phi).ravel() + self.offset).reshape(self.R, self.I, self.K)
+        return (self.Gc @ self.base.grid(self.V @ phi).ravel() + self.offset).reshape(
+            self.R, self.I, self.K
+        )
 
     def grid_jacobian(self, phi):
         return self.Gc @ self.base.grid_jacobian(self.V @ phi) @ self.V
@@ -1596,7 +1650,11 @@ def identified_basis(Aeff, mult_cells, tol=1e-9):
     r = int((sv > tol * max(sv.max(), 1.0)).sum())
     V = Vt[:r].T
     d, *_ = np.linalg.lstsq(Aeff @ V, mult_cells, rcond=None)
-    if np.linalg.norm(Aeff @ V @ d - mult_cells) < 1e-8 * max(np.linalg.norm(mult_cells), 1.0) and np.linalg.norm(d) > 0:
+    if (
+        np.linalg.norm(Aeff @ V @ d - mult_cells)
+        < 1e-8 * max(np.linalg.norm(mult_cells), 1.0)
+        and np.linalg.norm(d) > 0
+    ):
         d = d / np.linalg.norm(d)
         V = V @ null_space(d[None, :])
     return V
@@ -1605,7 +1663,8 @@ def identified_basis(Aeff, mult_cells, tol=1e-9):
 class StretchDesign:
     """The stretch models' parameters for CML (as StretchModel's, without the RCL comparisons): natural
     phi = [delta, tau, lambda, omegaI, omegaT] = phi0 + M theta, offsets off; theta's blocks delta (N_I),
-    widths (T), lambda (N_R), omegaI - 1 and omegaT - 1 (N_R, where the model has them)."""
+    widths (T), lambda (N_R), omegaI - 1 and omegaT - 1 (N_R, where the model has them).
+    """
 
     def __init__(self, model, R, I, K):
         self.model, self.R, self.I, self.K = model, R, I, K
@@ -1632,8 +1691,15 @@ class StretchDesign:
         self.phi0[oW : oW + R] = 1.0
 
     def theta_from(self, delta, tau, lam, omegaI, omegaT):
-        phi = np.concatenate([delta - np.mean(delta), tau - np.mean(tau), lam - np.mean(lam),
-                              omegaI - np.mean(omegaI) + 1, omegaT - np.mean(omegaT) + 1])
+        phi = np.concatenate(
+            [
+                delta - np.mean(delta),
+                tau - np.mean(tau),
+                lam - np.mean(lam),
+                omegaI - np.mean(omegaI) + 1,
+                omegaT - np.mean(omegaT) + 1,
+            ]
+        )
         R, (_, _, _, oI, oW) = self.R, self.off
         if not self.useI:
             phi[oI : oI + R] = 1
@@ -1649,7 +1715,11 @@ class StretchDesign:
 
     def grid(self, theta):
         d, tau, lam, wI, wT = self.unpack(theta)
-        return lam[:, None, None] + wI[:, None, None] * d[None, :, None] + wT[:, None, None] * tau[None, None, :]
+        return (
+            lam[:, None, None]
+            + wI[:, None, None] * d[None, :, None]
+            + wT[:, None, None] * tau[None, None, :]
+        )
 
     def grid_jacobian(self, theta):
         """(R*I*K, p) d grid / d theta at theta."""
@@ -1676,7 +1746,9 @@ class StretchDesign:
         return self.M.T @ (S + S.T) @ self.M
 
 
-def fit_cml_stretch(X, design, theta0, Q, tol=1e-7, max_iter=200, linear=None, prep=None, quiet=False):
+def fit_cml_stretch(
+    X, design, theta0, Q, tol=1e-7, max_iter=200, linear=None, prep=None, quiet=False
+):
     """Penalised CML for a stretch model: maximise cond_loglik(X, grid) - theta' Q theta / 2 by Newton-Raphson
     on the exact Hessian (grid Jacobian term plus the bilinear term), with step halving; a gradient step where
     the penalised information is not positive definite. X: persons x (facet element, item) virtual items.
@@ -1693,13 +1765,19 @@ def fit_cml_stretch(X, design, theta0, Q, tol=1e-7, max_iter=200, linear=None, p
 
     def evaluate(theta):
         b = design.grid(theta)
-        ll, g, H = _esf.cond_loglik(X, list(b.reshape(R * I, K)), hessian=True, prepared=prep)
-        g, H = np.nan_to_num(g), np.nan_to_num(H)  # unused-category markers (inf) have no derivatives
+        ll, g, H = _esf.cond_loglik(
+            X, list(b.reshape(R * I, K)), hessian=True, prepared=prep
+        )
+        g, H = np.nan_to_num(g), np.nan_to_num(
+            H
+        )  # unused-category markers (inf) have no derivatives
         if linear is not None:
             ll, g = ll - float(linear @ b.ravel()), g - linear
         J = design.grid_jacobian(theta)
         gt = J.T @ g - Q @ theta
-        F = J.T @ H @ J - Q  # without the bilinear term: negative definite where the data and penalty inform theta
+        F = (
+            J.T @ H @ J - Q
+        )  # without the bilinear term: negative definite where the data and penalty inform theta
         Ht = F + design.bilinear_hessian(theta, g.reshape(R, I, K))
         return ll, ll - 0.5 * theta @ Q @ theta, gt, -(Ht + Ht.T) / 2, H, -(F + F.T) / 2
 
@@ -1708,7 +1786,9 @@ def fit_cml_stretch(X, design, theta0, Q, tol=1e-7, max_iter=200, linear=None, p
     theta = np.asarray(theta0, float).copy()
     ll, obj, g, info, H, fisher = evaluate(theta)
     converged, it = False, 0
-    rep = None if quiet else _progress.Reporter("CML fit", unit="iterations").__enter__()
+    rep = (
+        None if quiet else _progress.Reporter("CML fit", unit="iterations").__enter__()
+    )
     for it in range(1, max_iter + 1):
         try:
             ev = np.linalg.eigvalsh(info)
@@ -1738,8 +1818,17 @@ def fit_cml_stretch(X, design, theta0, Q, tol=1e-7, max_iter=200, linear=None, p
             break
     if rep is not None:
         rep.close()
-    return dict(theta=theta, b=design.grid(theta).ravel(), ll=ll, objective=obj, converged=converged,
-                iterations=it, max_gradient=float(np.abs(g).max()), info=info, hessian=H)
+    return dict(
+        theta=theta,
+        b=design.grid(theta).ravel(),
+        ll=ll,
+        objective=obj,
+        converged=converged,
+        iterations=it,
+        max_gradient=float(np.abs(g).max()),
+        info=info,
+        hessian=H,
+    )
 
 
 def stretch_null(sm, theta, fixed=()):
@@ -1846,7 +1935,9 @@ def pcm_comparisons_from_counts(C, Ks, cpat=False, smooth=None):
             if cpat:
                 k &= d <= 1
             if smooth is not None:
-                c = np.where(d == 0, smooth[0][i, j], np.where(d == 1, smooth[1][i, j], 0.0))
+                c = np.where(
+                    d == 0, smooth[0][i, j], np.where(d == 1, smooth[1][i, j], 0.0)
+                )
                 t, u = t + c, u + c
             xs.append(off[j] + b[k])
             ys.append(off[i] + a[k] - 1)
@@ -1861,7 +1952,19 @@ def pcm_comparisons_from_counts(C, Ks, cpat=False, smooth=None):
     return D, np.concatenate(ts), np.concatenate(us)
 
 
-def fit_pcm(X, Ks, b0, Pb=None, tol=1e-9, max_iter=100, max_abs=30.0, cpat=False, A=None, c=None, smooth=None):
+def fit_pcm(
+    X,
+    Ks,
+    b0,
+    Pb=None,
+    tol=1e-9,
+    max_iter=100,
+    max_abs=30.0,
+    cpat=False,
+    A=None,
+    c=None,
+    smooth=None,
+):
     """
     PCM full-pattern RCL (CPAT's patterns with cpat=True, 'cpat-rcl'): maximise the composite log-likelihood of
     pcm_comparisons() minus b' Pb b / 2 over the stacked uncentred thresholds b = A theta + c, by Newton-Raphson
@@ -1891,10 +1994,14 @@ def fit_pcm(X, Ks, b0, Pb=None, tol=1e-9, max_iter=100, max_abs=30.0, cpat=False
     else:
         A = np.asarray(A, float)
         if A.shape[0] != p:
-            raise ValueError(f"A has {A.shape[0]} rows; it needs one per threshold ({p}).")
+            raise ValueError(
+                f"A has {A.shape[0]} rows; it needs one per threshold ({p})."
+            )
         c = np.zeros(p) if c is None else np.asarray(c, float)
         if c.shape != (p,):
-            raise ValueError(f"c has shape {c.shape}; it needs one value per threshold ({p},).")
+            raise ValueError(
+                f"c has shape {c.shape}; it needs one value per threshold ({p},)."
+            )
         th = np.linalg.lstsq(A, b0 - c, rcond=None)[0]
 
     def evaluate(th):
@@ -1929,13 +2036,25 @@ def fit_pcm(X, Ks, b0, Pb=None, tol=1e-9, max_iter=100, max_abs=30.0, cpat=False
         if np.max(np.abs(A @ th + c)) > max_abs:
             break  # diverging: no finite maximum
     b = A @ th + c
-    return dict(b=b, ll=ll, objective=f, converged=bool(converged), iterations=it, info=info, A=A, c=c,
-                theta=th, cpat=cpat, smooth=smooth)
+    return dict(
+        b=b,
+        ll=ll,
+        objective=f,
+        converged=bool(converged),
+        iterations=it,
+        info=info,
+        A=A,
+        c=c,
+        theta=th,
+        cpat=cpat,
+        smooth=smooth,
+    )
 
 
 def pcm_person_scores(X, Ks, b, cpat=False):
     """Each person's contribution to the gradient of the composite log-likelihood of pcm_comparisons() (with the
-    same cpat) with respect to the stacked uncentred thresholds b, (n_persons, sum Ks)."""
+    same cpat) with respect to the stacked uncentred thresholds b, (n_persons, sum Ks).
+    """
     X = np.asarray(X, float)
     Ks = [int(k) for k in Ks]
     off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
@@ -1968,7 +2087,8 @@ def pcm_person_scores(X, Ks, b, cpat=False):
 def pcm_person_bread(X, Ks, b, cpat=False):
     """Each person's contribution to the negative Hessian of the composite log-likelihood of pcm_comparisons()
     (same cpat) with respect to the stacked uncentred thresholds b, (n_persons, sum Ks, sum Ks): the sum over the
-    person's comparisons of s (1 - s) d d', d = e_j - e_i the comparison's threshold contrast."""
+    person's comparisons of s (1 - s) d d', d = e_j - e_i the comparison's threshold contrast.
+    """
     X = np.asarray(X, float)
     Ks = [int(k) for k in Ks]
     off = np.concatenate([[0], np.cumsum(Ks)]).astype(int)
@@ -1981,18 +2101,33 @@ def pcm_person_bread(X, Ks, b, cpat=False):
             r = rows[ok]
             a, c = X[ok, i].astype(int), X[ok, j].astype(int)
             for m, pj, pi in (
-                ((a >= 1) & (c <= Ks[j] - 1) & ((np.abs(c - (a - 1)) <= 1) if cpat else True),
-                 off[j] + c, off[i] + a - 1),
-                ((a + 1 <= Ks[i]) & (c >= 1) & ((np.abs((c - 1) - a) <= 1) if cpat else True),
-                 off[j] + c - 1, off[i] + a),
+                (
+                    (a >= 1)
+                    & (c <= Ks[j] - 1)
+                    & ((np.abs(c - (a - 1)) <= 1) if cpat else True),
+                    off[j] + c,
+                    off[i] + a - 1,
+                ),
+                (
+                    (a + 1 <= Ks[i])
+                    & (c >= 1)
+                    & ((np.abs((c - 1) - a) <= 1) if cpat else True),
+                    off[j] + c - 1,
+                    off[i] + a,
+                ),
             ):
                 m = np.broadcast_to(m, a.shape)
                 pj_, pi_ = pj[m], pi[m]
                 s = 1.0 / (1.0 + np.exp(-(b[pj_] - b[pi_])))
-                R_.append(r[m]); J_.append(pj_); I_.append(pi_); V_.append(s * (1 - s))
+                R_.append(r[m])
+                J_.append(pj_)
+                I_.append(pi_)
+                V_.append(s * (1 - s))
     r, pj, pi, v = (np.concatenate(x) for x in (R_, J_, I_, V_))
     base = r * (p * p)
-    idx = np.concatenate([base + pj * p + pj, base + pi * p + pi, base + pj * p + pi, base + pi * p + pj])
+    idx = np.concatenate(
+        [base + pj * p + pj, base + pi * p + pi, base + pj * p + pi, base + pi * p + pj]
+    )
     w = np.concatenate([v, v, -v, -v])
     return np.bincount(idx, weights=w, minlength=n * p * p).reshape(n, p, p)
 
@@ -2009,7 +2144,9 @@ def pcm_sandwich(X, Ks, b, info, A, cpat=False, small_sample=False, kc_scores=No
     U = pcm_person_scores(rows, Ks, b, cpat) @ A
     Binv = np.linalg.inv(info)
     if small_sample:
-        U = kc_scores(U, lambda sl: A.T @ pcm_person_bread(rows[sl], Ks, b, cpat) @ A, Binv)
+        U = kc_scores(
+            U, lambda sl: A.T @ pcm_person_bread(rows[sl], Ks, b, cpat) @ A, Binv
+        )
     M = U.T @ (counts[:, None] * U)
     return A @ Binv @ M @ Binv @ A.T
 
@@ -2023,7 +2160,12 @@ def pcm_sandwich(X, Ks, b, info, A, cpat=False, small_sample=False, kc_scores=No
 # item stretch)
 _MIXED_HIDDEN = {"items_centrality": "items", "thresholds_pseudo_halo": "thresholds"}
 _MIXED_ITEM_EFFECTS = ("items", "bivector", "matrix", "items_centrality")
-_MIXED_THRESHOLD_EFFECTS = ("thresholds", "bivector", "matrix", "thresholds_pseudo_halo")
+_MIXED_THRESHOLD_EFFECTS = (
+    "thresholds",
+    "bivector",
+    "matrix",
+    "thresholds_pseudo_halo",
+)
 _MIXED_ITEM_STRETCH = ("pseudo_halo", "bistretch", "thresholds_pseudo_halo")
 _MIXED_THRESHOLD_STRETCH = ("centrality", "bistretch", "items_centrality")
 
@@ -2073,7 +2215,9 @@ class MixedDesign:
     average and its global effect lambda is defined by its uncut cells (natural parameters phi = [..., S]).
     """
 
-    def __init__(self, models, I, K, anchors=None, weights=None, cuts=None, frame="part"):
+    def __init__(
+        self, models, I, K, anchors=None, weights=None, cuts=None, frame="part"
+    ):
         self.models = list(models)
         R = self.R = len(self.models)
         self.I, self.K = I, K
@@ -2094,7 +2238,8 @@ class MixedDesign:
         )
         self.part_free = {
             # an anchor has the part and another lacks it
-            part: frame == "part" and any(self.models[r] not in reps for r in S)
+            part: frame == "part"
+            and any(self.models[r] not in reps for r in S)
             and any(self.models[r] in reps for r in S)
             for part, reps in carriers.items()
         }
@@ -2126,7 +2271,9 @@ class MixedDesign:
             B = np.kron(E, inner)
             anchored = [k for k, r in enumerate(raters) if r in S]
             if anchored:
-                C = np.kron(np.eye(len(raters))[anchored].sum(axis=0, keepdims=True), np.eye(n))
+                C = np.kron(
+                    np.eye(len(raters))[anchored].sum(axis=0, keepdims=True), np.eye(n)
+                )
                 B = B @ null_space(C @ np.kron(np.eye(len(raters)), inner))
             return B
 
@@ -2169,13 +2316,18 @@ class MixedDesign:
         # held at its global effect
         self.reported = list(self.models)
         for r in {c[0] for c in self.cut_cells}:
-            self.reported[r] = cut_representation(c[1] for c in self.cut_cells if c[0] == r)
+            self.reported[r] = cut_representation(
+                c[1] for c in self.cut_cells if c[0] == r
+            )
         if self.cut_cells:
             # the shifts at cut cells are free (no anchor constraint), after the stretch multipliers
             self.p_nat = self.oS + len(self.cut_cells)
-            blocks = [(n, np.vstack([B, np.zeros((len(self.cut_cells), B.shape[1]))])) for n, B in blocks]
+            blocks = [
+                (n, np.vstack([B, np.zeros((len(self.cut_cells), B.shape[1]))]))
+                for n, B in blocks
+            ]
             Bs = np.zeros((self.p_nat, len(self.cut_cells)))
-            Bs[self.oS:] = np.eye(len(self.cut_cells))
+            Bs[self.oS :] = np.eye(len(self.cut_cells))
             blocks.append(("S", Bs))
         self.M = np.hstack([B for _, B in blocks])
         self.slices, c = {}, 0
@@ -2185,25 +2337,31 @@ class MixedDesign:
         self.p = self.M.shape[1]
         self.tau_cols = self.slices["tau"]
         self.phi0 = np.zeros(self.p_nat)
-        self.phi0[oI : oW + R] = 1.0  # the stretch multipliers; the cut cells' shifts (after them) start at 0
+        self.phi0[oI : oW + R] = (
+            1.0  # the stretch multipliers; the cut cells' shifts (after them) start at 0
+        )
         if self.cut_cells and any(self.part_free.values()):
             self._check_cuts_identified()
         w = weights or {}
         P = np.zeros(self.p_nat)
         for r, m in enumerate(self.models):
             P[oL + r] = w.get("global", 0.0)
-            mw = _MIXED_HIDDEN.get(m, m)  # a hidden representation takes its full-set side's ridge
+            mw = _MIXED_HIDDEN.get(
+                m, m
+            )  # a hidden representation takes its full-set side's ridge
             if m in _MIXED_ITEM_EFFECTS:
                 P[oA + r * I : oA + (r + 1) * I] = w.get("item", {}).get(mw, 0.0) * K
             if m in _MIXED_THRESHOLD_EFFECTS:
-                P[oTr + r * K : oTr + (r + 1) * K] = w.get("threshold", {}).get(mw, 0.0) * I
+                P[oTr + r * K : oTr + (r + 1) * K] = (
+                    w.get("threshold", {}).get(mw, 0.0) * I
+                )
             if m == "matrix":
                 P[oE + r * I * K : oE + (r + 1) * I * K] = w.get("interaction", 0.0)
             if m in _MIXED_ITEM_STRETCH:
                 P[oI + r] = w.get("stretch", 0.0)
             if m in _MIXED_THRESHOLD_STRETCH:
                 P[oW + r] = w.get("stretch", 0.0)
-        P[self.oS:] = w.get("global", 0.0)
+        P[self.oS :] = w.get("global", 0.0)
         self.Q = self.M.T @ (P[:, None] * self.M)
 
     def _cut_cells(self, cuts, S, R, I, K):
@@ -2212,18 +2370,29 @@ class MixedDesign:
         for r, cs in sorted((cuts or {}).items()):
             r = int(r)
             if r not in S:
-                raise ValueError(f"cuts: facet element {r} is not an anchor; only anchors' cells can be cut.")
+                raise ValueError(
+                    f"cuts: facet element {r} is not an anchor; only anchors' cells can be cut."
+                )
             if self.models[r] != "global":
                 raise ValueError(
                     f"cuts: anchor {r} is on {self.models[r]!r}; cells can be cut only for anchors on 'global'."
                 )
             for c in dict.fromkeys(tuple(c) for c in cs):
                 kind = c[0]
-                ok = (kind == "item" and len(c) == 2 and 0 <= c[1] < I) or (
-                    kind == "threshold" and len(c) == 2 and 0 <= c[1] < K) or (
-                    kind == "cell" and len(c) == 3 and 0 <= c[1] < I and 0 <= c[2] < K)
+                ok = (
+                    (kind == "item" and len(c) == 2 and 0 <= c[1] < I)
+                    or (kind == "threshold" and len(c) == 2 and 0 <= c[1] < K)
+                    or (
+                        kind == "cell"
+                        and len(c) == 3
+                        and 0 <= c[1] < I
+                        and 0 <= c[2] < K
+                    )
+                )
                 if not ok:
-                    raise ValueError(f"cuts: {c!r} is not a cell ('item', i), ('threshold', h) or ('cell', i, h).")
+                    raise ValueError(
+                        f"cuts: {c!r} is not a cell ('item', i), ('threshold', h) or ('cell', i, h)."
+                    )
                 cells.append((r,) + c)
         Sg = np.zeros((R, I, K, len(cells)))
         for n, (r, kind, *ix) in enumerate(cells):
@@ -2260,17 +2429,32 @@ class MixedDesign:
     def _check_cuts_identified(self):
         """frame='part' with cuts: the instrument is fixed in each part by the anchors without it, so whether a cut
         cell's shift is identified depends on the representations; it is if the grid's Jacobian has full rank (at a
-        generic point, so that the stretch coefficients' directions are not degenerate)."""
+        generic point, so that the stretch coefficients' directions are not degenerate).
+        """
         theta = np.random.default_rng(0).normal(0.0, 0.3, self.p)
         J = self.grid_jacobian(theta)
         null = null_directions(J.T @ J)
         if null.size == 0:
             return
-        load = np.abs(null[self.slices["S"]]).max(axis=1) if null.ndim > 1 else np.abs(null[self.slices["S"]])
+        load = (
+            np.abs(null[self.slices["S"]]).max(axis=1)
+            if null.ndim > 1
+            else np.abs(null[self.slices["S"]])
+        )
         bad = [self.cut_cells[n] for n in np.flatnonzero(load > 1e-6)]
-        what = "; ".join(f"anchor {r} at " + (f"item {ix[0]}" if kind == "item" else f"threshold {ix[0] + 1}"
-                                               if kind == "threshold" else f"item {ix[0]}, threshold {ix[1] + 1}")
-                         for r, kind, *ix in bad)
+        what = "; ".join(
+            f"anchor {r} at "
+            + (
+                f"item {ix[0]}"
+                if kind == "item"
+                else (
+                    f"threshold {ix[0] + 1}"
+                    if kind == "threshold"
+                    else f"item {ix[0]}, threshold {ix[1] + 1}"
+                )
+            )
+            for r, kind, *ix in bad
+        )
         raise ValueError(
             f"cuts: no remaining anchor fixes the instrument at the cut cells ({what}), so their shifts are undefined "
             "with these representations; an anchor without that part (e.g. on 'global') must remain uncut there."
@@ -2282,10 +2466,18 @@ class MixedDesign:
         oD, oT, oL, oA, oTr, oE, oI, oW = self.off
         R, I, K = self.R, self.I, self.K
         wI, wT = phi[oI:oW], phi[oW : oW + R]
-        return dict(S=phi[self.oS:],
-            delta=phi[oD:oT], tau=phi[oT:oL], lam=phi[oL:oA], A=phi[oA:oTr].reshape(R, I),
-            T=phi[oTr:oE].reshape(R, K), E=phi[oE:oI].reshape(R, I, K), omegaI=wI, omegaT=wT,
-            c=1.0 + self.Cm["omegaI"] @ (wI - 1.0), d=1.0 + self.Cm["omegaT"] @ (wT - 1.0),
+        return dict(
+            S=phi[self.oS :],
+            delta=phi[oD:oT],
+            tau=phi[oT:oL],
+            lam=phi[oL:oA],
+            A=phi[oA:oTr].reshape(R, I),
+            T=phi[oTr:oE].reshape(R, K),
+            E=phi[oE:oI].reshape(R, I, K),
+            omegaI=wI,
+            omegaT=wT,
+            c=1.0 + self.Cm["omegaI"] @ (wI - 1.0),
+            d=1.0 + self.Cm["omegaT"] @ (wT - 1.0),
         )
 
     def grid(self, theta):
@@ -2310,23 +2502,36 @@ class MixedDesign:
         if parts is None:
             R, I, K, p, M = self.R, self.I, self.K, self.p, self.M
             oD, oT, oL, oA, oTr, oE, oI, oW = self.off
-            J0 = (M[oL : oL + R][:, None, None, :] + M[oA:oTr].reshape(R, I, 1, p)
-                  + M[oTr:oE].reshape(R, 1, K, p) + M[oE:oI].reshape(R, I, K, p)).reshape(R * I * K, p)
+            J0 = (
+                M[oL : oL + R][:, None, None, :]
+                + M[oA:oTr].reshape(R, I, 1, p)
+                + M[oTr:oE].reshape(R, 1, K, p)
+                + M[oE:oI].reshape(R, I, K, p)
+            ).reshape(R * I * K, p)
             if self.Sg.shape[1]:
-                J0 = J0 + self.Sg @ M[self.oS:]
-            parts = self._jparts = (J0, M[oD : oD + I], M[oT : oT + K], self.Cm["omegaI"] @ M[oI:oW],
-                                    self.Cm["omegaT"] @ M[oW : oW + R])
+                J0 = J0 + self.Sg @ M[self.oS :]
+            parts = self._jparts = (
+                J0,
+                M[oD : oD + I],
+                M[oT : oT + K],
+                self.Cm["omegaI"] @ M[oI:oW],
+                self.Cm["omegaT"] @ M[oW : oW + R],
+            )
         return parts
 
     def grid_jacobian(self, theta):
         """(R*I*K, p) d grid / d theta at theta: d b[r, i, h] = d lambda_r + c_r d delta_i + delta_i d c_r
-        + d_r d tau_h + tau_h d d_r + d A_ri + d T_rh + d E_rih (+ d S), each d phi = M d theta."""
+        + d_r d tau_h + tau_h d d_r + d A_ri + d T_rh + d E_rih (+ d S), each d phi = M d theta.
+        """
         u = self.unpack(theta)
         R, I, K = self.R, self.I, self.K
         J0, MD, MT, CI, CT = self._jacobian_parts()
-        Jv = (u["c"][:, None, None, None] * MD[None, :, None, :] + u["d"][:, None, None, None] * MT[None, None, :, :]
-              + u["delta"][None, :, None, None] * CI[:, None, None, :]
-              + u["tau"][None, None, :, None] * CT[:, None, None, :])
+        Jv = (
+            u["c"][:, None, None, None] * MD[None, :, None, :]
+            + u["d"][:, None, None, None] * MT[None, None, :, :]
+            + u["delta"][None, :, None, None] * CI[:, None, None, :]
+            + u["tau"][None, None, :, None] * CT[:, None, None, :]
+        )
         return J0 + Jv.reshape(R * I * K, self.p)
 
     def bilinear_hessian(self, theta, G):
@@ -2336,7 +2541,9 @@ class MixedDesign:
         oD, oT, oL, oA, oTr, oE, oI, oW = self.off
         I, K, M = self.I, self.K, self.M
         H = M[oD : oD + I].T @ ((G.sum(axis=2).T @ self.Cm["omegaI"]) @ M[oI:oW])
-        H = H + M[oT : oT + K].T @ ((G.sum(axis=1).T @ self.Cm["omegaT"]) @ M[oW : oW + self.R])
+        H = H + M[oT : oT + K].T @ (
+            (G.sum(axis=1).T @ self.Cm["omegaT"]) @ M[oW : oW + self.R]
+        )
         return H + H.T
 
     def theta_from(self, delta, tau, lam=None):
@@ -2404,7 +2611,9 @@ def fit_mixed_composite(design, D, t, u, Q, theta0, tol=1e-10, max_iter=100, fix
         sf = _chol_solve(inf_f, gf)
         pd_ = sf is not None
         if not pd_:
-            sf = _chol_solve(fis_f, gf)  # indefinite away from the optimum: Gauss-Newton
+            sf = _chol_solve(
+                fis_f, gf
+            )  # indefinite away from the optimum: Gauss-Newton
             if sf is None:
                 sf = gf / max(np.abs(gf).max(), 1.0) * 0.1
         if pd_ and float(gf @ sf) < tol:
@@ -2420,5 +2629,13 @@ def fit_mixed_composite(design, D, t, u, Q, theta0, tol=1e-10, max_iter=100, fix
             a /= 2
         theta = theta + a * step
         obj, ll, g, info, fisher = evaluate(theta)
-    return dict(theta=theta, b=design.grid(theta).ravel(), ll=ll, objective=obj, converged=converged,
-                iterations=it, max_gradient=float(np.abs(g[free]).max()), info=info)
+    return dict(
+        theta=theta,
+        b=design.grid(theta).ravel(),
+        ll=ll,
+        objective=obj,
+        converged=converged,
+        iterations=it,
+        max_gradient=float(np.abs(g[free]).max()),
+        info=info,
+    )

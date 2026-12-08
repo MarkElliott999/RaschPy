@@ -57,8 +57,12 @@ def with_progress(func):
     sig = inspect.signature(func)
     params = list(sig.parameters.values())
     if "progress" not in sig.parameters:
-        new = inspect.Parameter("progress", inspect.Parameter.KEYWORD_ONLY, default=None)
-        at = next((i for i, p in enumerate(params) if p.kind == p.VAR_KEYWORD), len(params))
+        new = inspect.Parameter(
+            "progress", inspect.Parameter.KEYWORD_ONLY, default=None
+        )
+        at = next(
+            (i for i, p in enumerate(params) if p.kind == p.VAR_KEYWORD), len(params)
+        )
         params.insert(at, new)
 
     @functools.wraps(func)
@@ -77,7 +81,10 @@ def _with_doc(doc):
 
     p = re.search(r"\n[ ]*Parameters\n[ ]*-+\n", doc)
     if p:
-        nxt = re.search(r"\n[ ]*(Returns|Attributes set|Attributes|Notes|Raises|Examples|See Also)\n[ ]*-+\n", doc[p.end():])
+        nxt = re.search(
+            r"\n[ ]*(Returns|Attributes set|Attributes|Notes|Raises|Examples|See Also)\n[ ]*-+\n",
+            doc[p.end() :],
+        )
         if nxt:
             at = p.end() + nxt.start()
             return doc[:at].rstrip() + "\n" + DOC.rstrip() + "\n" + doc[at:]
@@ -141,7 +148,9 @@ class Reporter:
             est > THRESHOLD if est is not None else el > THRESHOLD / 3
         )
         now = time.perf_counter()
-        if show and (now - self.last >= _REFRESH or (self.total and self.done >= self.total)):
+        if show and (
+            now - self.last >= _REFRESH or (self.total and self.done >= self.total)
+        ):
             self.last = now
             self._draw(el, est, note)
 
@@ -179,7 +188,9 @@ def track(iterable, label, total=None, unit="", alternative=None, stacklevel=4):
             total = len(iterable)
         except TypeError:
             total = None
-    rep = Reporter(label, total=total, unit=unit, alternative=alternative, stacklevel=stacklevel).__enter__()
+    rep = Reporter(
+        label, total=total, unit=unit, alternative=alternative, stacklevel=stacklevel
+    ).__enter__()
     try:
         for x in iterable:
             yield x
