@@ -1,7 +1,7 @@
 schema_version: 1
 
 context:
-  version: "2.0.0"
+  version: "2.1.0"
 
 package:
   name: raschpy
@@ -9,7 +9,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/r/raschpy/raschpy-${{ version }}.tar.gz
-  sha256: 062cd4acc35e4ab60556f209ec3daeb51dd1c8bce26a89cfd5a0fcdcedf9af98
+  sha256: 92fa97d29e1db13555f7bdf136286e32b5a49eb69d31c58b12a36286ad2153e4
 
 build:
   number: 0
