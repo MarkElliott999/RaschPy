@@ -4668,3 +4668,18 @@ Backup: ~/RaschPy-research/backup_1124_mixed_marginal/mfrm.tex
 - rater_stats_df Usage (line ~3433): marginal=True -> marginal=None.
 - Arguments row `marginal`: "Boolean or None: If True or None, marginal mean facet effect vectors ... Default is marginal=None."
 - Reason: the default call with model='mixed' warned; 'mixed' now warns only when marginal=True is passed (sentence at ~3566 unchanged, still accurate).
+
+## 2026-12-08 — "Bias and precision" paragraph (slm.tex, pcm.tex, rsm.tex, mfrm.tex)
+Backup: ~/RaschPy-research/manual_backup_2026-12-08_bias/
+Script: ~/RaschPy-research/manual_edits/2026-12-08_bias_precision.py
+- New paragraph headed **Bias and precision**, identical in all four chapters, between `\subsection{Parameter estimation}` and the `calibrate` subsubsection: defaults keep bias small rather than minimising RMSE; Rasch is non-linear so bias distorts the model (probabilities, expected scores, fit, information, person estimates) unevenly; linear-model contrast; shrinkage (ridge, empirical/hierarchical Bayes) lowers RMSE at small N only by compressing, with N-dependent compression; "An unbiased estimator with a higher RMSE is still estimating the right model with noise; a shrunk estimator with a lower RMSE is estimating a different, flatter model more precisely."; RMSE measures scale capture only when estimates are not compressed.
+- Reason: user's rationale for bias minimisation (2026-12-08), after the RCL/EB/Bayes study (~/RaschPy-research/rcl_bayes/).
+- Later 2026-12-08: paragraph replaced by the user's rewrite (script 2026-12-08_bias_precision_v2.py), plus a second paragraph on adjusting hyperparameters for a different bias/RMSE balance. Typos fixed ("possible lower" -> "possible to lower", "undermies" -> "undermines"; full stop added). rsm.tex: "(larger additive smoothing constants)" without "ridge", since RSM calibrate() has no ridge argument.
+- mfrm.tex, hyperparameter sentence: "larger ridge" replaced by the MFRM argument names (global_ridge, item_ridge, threshold_ridge, interaction_ridge, stretch_ridge).
+
+## 2026-12-08 — "iterative" wording in calibrate (slm.tex, pcm.tex, rsm.tex, mfrm.tex)
+Backup: ~/RaschPy-research/manual_backup_2026-12-08_iterative/
+Script: ~/RaschPy-research/manual_edits/2026-12-08_iterative.py
+- 'log-lik': "is the iterative maximum likelihood estimator ..., which iteratively maximises the log-likelihood until the change is less than the set tolerance" -> "is the maximum likelihood estimator of the Bradley--Terry model for the pairwise comparison counts ..., which maximises the log-likelihood numerically to the set tolerance" (all four).
+- slm/pcm/rsm: "'cos' and the other non-iterative methods can" -> "'cos' and the other methods derived from D can" (no such sentence in mfrm.tex).
+- Left as is: "non-iterative" for 'cos'/ls/evm and for 'pair-cpat'; the iterative outlier trimming in the anchor shift (robust_z), which is genuinely iterative and not calibration.

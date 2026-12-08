@@ -2,7 +2,7 @@
 
 All notable changes to RaschPy are documented in this file.
 
-## [Unreleased] - 2.1.0
+## [2.1.0] - 2026-12-08
 
 ### Added
 

@@ -69,7 +69,7 @@ from raschpy.simulation.mfrm_sim import (
     MFRM_Sim_Mixed,
 )
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 __author__ = "Mark Elliott"
 
 __all__ = [
@@ -107,8 +107,24 @@ __all__ = [
 # the call log behind save(script=True): wrap each public class's constructor and methods (raschpy/_replay.py)
 from raschpy import _replay as _replay_module  # noqa: E402
 
-for _cls in (SLM, PCM, RSM, MFRM, SLM_Sim, PCM_Sim, RSM_Sim, MFRM_Sim, MFRM_Sim_Global, MFRM_Sim_Items,
-             MFRM_Sim_Thresholds, MFRM_Sim_Bivector, MFRM_Sim_Matrix, MFRM_Sim_Centrality, MFRM_Sim_PseudoHalo,
-             MFRM_Sim_Bistretch, MFRM_Sim_Mixed):
+for _cls in (
+    SLM,
+    PCM,
+    RSM,
+    MFRM,
+    SLM_Sim,
+    PCM_Sim,
+    RSM_Sim,
+    MFRM_Sim,
+    MFRM_Sim_Global,
+    MFRM_Sim_Items,
+    MFRM_Sim_Thresholds,
+    MFRM_Sim_Bivector,
+    MFRM_Sim_Matrix,
+    MFRM_Sim_Centrality,
+    MFRM_Sim_PseudoHalo,
+    MFRM_Sim_Bistretch,
+    MFRM_Sim_Mixed,
+):
     _replay_module.install(_cls)
 del _cls
